@@ -22,6 +22,9 @@ subtle VHS-inspired scanlines and a luminous spectrogram.
 
 - **Rate**, **Depth** and **Mix** are the three main controls. Their arcs show
   their position between minimum and maximum without displaying numbers.
+- **HM-2 DRIVE** enables an optional distortion stage at the input. Its Drive,
+  Low and High controls remain editable while bypassed; the section is dimmed
+  when off. It is disabled by default.
 - Select **8-BAND EQ** for a separate, optional parametric pre-EQ. It starts
   disabled: turn on **EQ ON** to hear it. Drag its eight points horizontally
   for frequency and vertically for boost or cut (±12 dB). Use the mouse wheel
@@ -127,8 +130,10 @@ database for IntelliSense.
 
 `PluginProcessor` defines the parameters, APVTS state and host integration;
 `Source/DSP/SpectralPhaser` contains the independent phaser DSP engine;
+`Source/DSP/HM2Drive` implements the optional input distortion;
 `Source/DSP/ParametricEQ` implements the optional pre-EQ; and
-`PluginEditor` contains the controls and attachments. Frequency and rate
+`Source/DSP/OutputLimiter` limits the final output. `PluginEditor` contains the
+controls and attachments. Frequency and rate
 parameters use logarithmic scales. Shape defaults to SINE, and Sync is off.
 The host state is serialized as JUCE binary XML.
 
@@ -138,17 +143,21 @@ flowchart LR
     Editor["Plugin Editor"]
     State["APVTS<br/>Parameters &amp; State"]
     Processor["Plugin Processor"]
+    Drive["Optional HM-2-inspired drive"]
     EQ["Optional 8-band pre-EQ"]
     DSP["SpectralPhaser DSP"]
+    Limiter["Stereo output limiter"]
 
     Host <-->|"Automation &amp; saved state"| State
     Editor <-->|"Attachments"| State
     State -->|"Parameter values"| Processor
     Host -->|"Stereo audio &amp; BPM"| Processor
-    Processor -->|"Stereo audio &amp; EQ parameters"| EQ
+    Processor -->|"Stereo audio"| Drive
+    Drive -->|"Drive output"| EQ
     EQ -->|"Pre-EQ audio"| DSP
     Processor -->|"Phaser parameters &amp; tempo"| DSP
-    DSP -->|"Processed audio"| Processor
+    DSP -->|"Processed audio"| Limiter
+    Limiter -->|"Limited audio"| Processor
     Processor -->|"Stereo output"| Host
 ```
 
@@ -158,8 +167,33 @@ smoothed with a 20 ms time constant and coefficients with 12 ms; coefficient
 targets are updated every four samples. The equal-power mix passes through the
 DC blocker, output gain and soft clip even at Mix = 0, so that setting is not
 an exact bypass. When enabled, the pre-EQ also affects the signal at Mix = 0.
-The pre-EQ is bypassed by default, including when an older session is loaded,
-so existing sessions retain their original sound.
+The pre-EQ is bypassed by default, including when an older session is loaded.
+
+### HM-2-inspired input drive
+
+The optional drive sits before the pre-EQ and phaser. It uses a biased smooth
+saturator with first-order antiderivative antialiasing, followed by three
+peaking filters: Low controls a band near 87 Hz, while High controls two
+overlapping bands near 900 Hz and 1.3 kHz. A DC blocker follows the tone
+section. Drive and filter coefficients are smoothed over 20 ms; switching
+uses a 10 ms crossfade, after which bypass is bit-exact and processing stops.
+The controls default to Drive 0.65, Low 0.50 and High 0.50, with Enable off.
+Old sessions missing these parameters load those defaults.
+
+The ordering and resonant tone-control concept are inspired by
+[Tonebox's HM-2 circuit overview](https://www.tonebox.com/circuits/boss-hm-2)
+and [David Ross's circuit analysis](https://davidrossmusicalinstruments.com/boss-hm-2-circuit-analysis/).
+The filter widths and gains, saturation curve and level are design choices,
+not measured component models. There is no oversampling; antialiasing reduces
+but does not eliminate aliasing. This is not a circuit-accurate or
+measurement-validated emulation of the pedal.
+
+An always-on, stereo-linked limiter follows the original soft clipper. It has a
+sample-peak ceiling of -1 dBFS, instantaneous attack and a 100 ms exponential
+release, without lookahead or added latency. Both channels receive the same
+gain reduction. It cannot remove distortion already created by the soft clipper
+or guarantee that reconstructed inter-sample peaks stay below 0 dBFS. The
+limiter can change the sound of existing sessions at high output levels.
 
 ### Signal path
 
@@ -169,7 +203,8 @@ frequencies, with phase offsets determined by the controls and stereo width.
 
 ```mermaid
 flowchart TB
-    Input["Channel input"] --> EQ["Optional 8-band pre-EQ"]
+    Input["Channel input"] --> Drive["Optional HM-2-inspired drive"]
+    Drive --> EQ["Optional 8-band pre-EQ"]
     EQ --> Sum(("＋"))
     EQ -->|"Dry"| Mix["Equal-power mix"]
     Sum --> Low["LOW peaking"]
@@ -187,7 +222,8 @@ flowchart TB
     Mix --> DC["DC blocker"]
     DC --> Gain["Output gain"]
     Gain --> Clip["Soft clip"]
-    Clip --> Output["Channel output"]
+    Clip --> Limiter["Stereo-linked output limiter"]
+    Limiter --> Output["Channel output"]
 
     LFO["LOW, HIGH 1, HIGH 2<br/>and ALL-PASS LFOs"]
     LFO -.->|"Modulation"| Low
@@ -220,6 +256,8 @@ not the LFO phase to the transport.
   values follow the original equations.
 - The optional eight-band pre-EQ is a native addition and is not part of the
   original worklet. It is off by default.
+- The always-on output limiter is also a native addition and follows the
+  original soft clipper.
 
 The parameter IDs and version hints, Shape option order, bundle ID
 `com.spectralphaser.plugin`, and codes `SpPh`/`SpP1` are initial identifiers.
