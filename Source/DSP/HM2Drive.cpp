@@ -58,9 +58,8 @@ HM2Drive::Coefficients HM2Drive::peak(double frequency, double q, double gainDb)
              b1, (1.0 - alpha / amplitude) / a0 };
 }
 
-double HM2Drive::saturate(double input, double previousInput)
+double HM2Drive::saturate(double input, double previousInput, double bias)
 {
-    constexpr double bias = 0.18;
     const auto delta = input - previousInput;
     const auto biasOutput = std::tanh(bias);
     if (std::abs(delta) < 1.0e-4)
@@ -111,9 +110,12 @@ void HM2Drive::process(float* left, float* right, int numSamples, const Paramete
             const auto sample = static_cast<double>(buffers[ch][i]);
             const auto dry = std::isfinite(sample) ? sample : 0.0;
             const auto input = std::clamp(dry, -8.0, 8.0);
-            const auto driven = input * (1.0 + 19.0 * drive * drive);
-            auto value = 0.32 * saturate(driven, state.previousDriveInput);
+            const auto driven = input * (2.0 + 98.0 * drive * drive);
+            const auto firstStage = saturate(driven, state.previousDriveInput, 0.18);
             state.previousDriveInput = driven;
+            const auto clipInput = firstStage * 2.4;
+            auto value = 0.32 * saturate(clipInput, state.previousClipInput, 0.0);
+            state.previousClipInput = clipInput;
             for (std::size_t band = 0; band < coefficients.size(); ++band)
                 value = state.filters[band].process(value, coefficients[band]);
             const auto dcBlocked = value - state.dcInput + dcPole * state.dcOutput;

@@ -25,12 +25,12 @@ private:
     struct Channel
     {
         std::array<Filter, 3> filters {};
-        double previousDriveInput = 0.0;
+        double previousDriveInput = 0.0, previousClipInput = 0.0;
         double dcInput = 0.0, dcOutput = 0.0;
     };
 
     Coefficients peak(double frequency, double q, double gainDb) const;
-    static double saturate(double input, double previousInput);
+    static double saturate(double input, double previousInput, double bias);
 
     std::array<Channel, 2> channels {};
     std::array<Coefficients, 3> coefficients {};
