@@ -96,6 +96,35 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
         advanced[i].label.setVisible(false);
         advanced[i].slider.setVisible(false);
     }
+    for (std::size_t i = 0; i < hm2Controls.size(); ++i)
+    {
+        auto& control = hm2Controls[i];
+        const auto& parameter = SpectralPhaserParameters::hm2Floats[i];
+        control.label.setText(parameter.name, juce::dontSendNotification);
+        control.label.setJustificationType(juce::Justification::centred);
+        control.label.setColour(juce::Label::textColourId, PastelTheme::ink);
+        addAndMakeVisible(control.label);
+        control.slider.setSliderStyle(juce::Slider::LinearHorizontal);
+        control.slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        control.slider.setName(parameter.name);
+        control.slider.setTooltip(parameter.name);
+        addAndMakeVisible(control.slider);
+        control.attachment = std::make_unique<SliderAttachment>(owner.parameters, parameter.id, control.slider);
+    }
+    addAndMakeVisible(hm2EnabledButton);
+    hm2EnabledAttachment = std::make_unique<ButtonAttachment>(owner.parameters, SpectralPhaserParameters::hm2Enabled,
+                                                               hm2EnabledButton);
+    hm2EnabledButton.onStateChange = [this]
+    {
+        const auto opacity = hm2EnabledButton.getToggleState() ? 1.0f : 0.55f;
+        for (auto& control : hm2Controls)
+        {
+            control.slider.setAlpha(opacity);
+            control.label.setAlpha(opacity);
+        }
+        repaint(hm2Bounds);
+    };
+    hm2EnabledButton.onStateChange();
 
     shapeLabel.setText("LFO SHAPE", juce::dontSendNotification);
     shapeLabel.setColour(juce::Label::textColourId, PastelTheme::mutedInk);
@@ -135,9 +164,9 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
             control.label.setVisible(open);
         }
         advancedButton.setButtonText(open ? "ADVANCED  -" : "ADVANCED  +");
-        setSize(1000, open ? 880 : 700);
+        setSize(1000, open ? 990 : 810);
     };
-    setSize(1000, 700);
+    setSize(1000, 810);
 }
 
 SpectralPhaserAudioProcessorEditor::~SpectralPhaserAudioProcessorEditor()
@@ -172,6 +201,10 @@ void SpectralPhaserAudioProcessorEditor::paint(juce::Graphics& g)
     g.fillRect(getWidth() - 133, 53, 48, 3);
     g.setColour(PastelTheme::sonicBlue);
     g.fillRect(getWidth() - 81, 53, 48, 3);
+    g.setColour(hm2EnabledButton.getToggleState() ? juce::Colour(0x99d5edf0) : juce::Colour(0x77fff5fa));
+    g.fillRoundedRectangle(hm2Bounds.toFloat(), 10.0f);
+    g.setColour(juce::Colour(0xffba9fb8));
+    g.drawRoundedRectangle(hm2Bounds.toFloat().reduced(0.5f), 10.0f, 1.0f);
 }
 
 void SpectralPhaserAudioProcessorEditor::resized()
@@ -203,6 +236,17 @@ void SpectralPhaserAudioProcessorEditor::resized()
     parametricEq.setBounds(graphBounds);
     content.removeFromTop(10);
     spectrogram.setBounds(content.removeFromTop(175));
+    content.removeFromTop(10);
+    hm2Bounds = content.removeFromTop(100);
+    auto hm2Content = hm2Bounds.reduced(12);
+    hm2EnabledButton.setBounds(hm2Content.removeFromLeft(150));
+    for (std::size_t i = 0; i < hm2Controls.size(); ++i)
+    {
+        auto& control = hm2Controls[i];
+        auto cell = hm2Content.removeFromLeft(hm2Content.getWidth() / static_cast<int>(hm2Controls.size() - i)).reduced(8, 8);
+        control.label.setBounds(cell.removeFromTop(24));
+        control.slider.setBounds(cell.removeFromTop(32));
+    }
     content.removeFromTop(10);
     advancedButton.setBounds(content.removeFromTop(32).removeFromRight(160));
     content.removeFromTop(8);

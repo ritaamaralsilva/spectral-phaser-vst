@@ -38,6 +38,9 @@ SpectralPhaserAudioProcessor::SpectralPhaserAudioProcessor()
     shapeValue = parameters.getRawParameterValue(SpectralPhaserParameters::shape);
     syncValue = parameters.getRawParameterValue(SpectralPhaserParameters::sync);
     eqEnabledValue = parameters.getRawParameterValue(SpectralPhaserParameters::eqEnabled);
+    hm2EnabledValue = parameters.getRawParameterValue(SpectralPhaserParameters::hm2Enabled);
+    for (std::size_t i = 0; i < hm2Values.size(); ++i)
+        hm2Values[i] = parameters.getRawParameterValue(SpectralPhaserParameters::hm2Floats[i].id);
     constexpr std::array<const char*, 3> fields { "Frequency", "Gain", "Q" };
     for (std::size_t band = 0; band < eqValues.size(); ++band)
         for (std::size_t field = 0; field < fields.size(); ++field)
@@ -76,6 +79,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpectralPhaserAudioProcessor
             juce::ParameterID { SpectralPhaserParameters::eqId(band, "Q"), 2 },
             name + " Q", juce::NormalisableRange<float> { 0.25f, 8.0f }, 1.0f));
     }
+    layout.add(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { SpectralPhaserParameters::hm2Enabled, 3 }, "HM-2 Enabled", false));
+    for (const auto& parameter : SpectralPhaserParameters::hm2Floats)
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { parameter.id, 3 }, parameter.name, makeRange(parameter), parameter.initial));
     return layout;
 }
 
@@ -83,10 +91,12 @@ void SpectralPhaserAudioProcessor::prepareToPlay(double sampleRate, int)
 {
     dsp.prepare(sampleRate);
     eqDsp.prepare(sampleRate);
+    limiter.prepare(sampleRate);
+    hm2.prepare(sampleRate);
     spectrumSampleRate.store(sampleRate, std::memory_order_relaxed);
 }
-void SpectralPhaserAudioProcessor::releaseResources() { dsp.reset(); eqDsp.reset(); }
-void SpectralPhaserAudioProcessor::reset() { dsp.reset(); eqDsp.reset(); }
+void SpectralPhaserAudioProcessor::releaseResources() { dsp.reset(); eqDsp.reset(); limiter.reset(); hm2.reset(); }
+void SpectralPhaserAudioProcessor::reset() { dsp.reset(); eqDsp.reset(); limiter.reset(); hm2.reset(); }
 
 bool SpectralPhaserAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
@@ -113,6 +123,13 @@ void SpectralPhaserAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
             if (const auto position = playHead->getPosition())
                 if (const auto bpm = position->getBpm())
                     values.bpm = *bpm;
+    const HM2Drive::Parameters hm2Parameters {
+        hm2EnabledValue->load(std::memory_order_relaxed) >= 0.5f,
+        hm2Values[0]->load(std::memory_order_relaxed),
+        hm2Values[1]->load(std::memory_order_relaxed),
+        hm2Values[2]->load(std::memory_order_relaxed)
+    };
+    hm2.process(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples(), hm2Parameters);
     ParametricEQ::Parameters eqParameters;
     eqParameters.enabled = eqEnabledValue->load(std::memory_order_relaxed) >= 0.5f;
     for (std::size_t band = 0; band < eqValues.size(); ++band)
@@ -123,6 +140,7 @@ void SpectralPhaserAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         };
     eqDsp.process(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples(), eqParameters);
     dsp.process(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples(), values);
+    limiter.process(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples());
     if (spectrumEnabled.load(std::memory_order_relaxed))
     {
         const auto& frequencies = dsp.getBandFrequencies();
@@ -178,6 +196,9 @@ void SpectralPhaserAudioProcessor::setStateInformation(const void* data, int siz
                 }
             };
             ensureDefault(SpectralPhaserParameters::eqEnabled);
+            ensureDefault(SpectralPhaserParameters::hm2Enabled);
+            for (const auto& parameter : SpectralPhaserParameters::hm2Floats)
+                ensureDefault(parameter.id);
             for (std::size_t band = 0; band < ParametricEQ::bandCount; ++band)
                 for (const auto* field : { "Frequency", "Gain", "Q" })
                     ensureDefault(SpectralPhaserParameters::eqId(band, field));

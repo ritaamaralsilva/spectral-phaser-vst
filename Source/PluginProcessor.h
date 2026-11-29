@@ -4,6 +4,8 @@
 
 #include "DSP/SpectralPhaser.h"
 #include "DSP/ParametricEQ.h"
+#include "DSP/OutputLimiter.h"
+#include "DSP/HM2Drive.h"
 #include "SpectrumFifo.h"
 
 #include <array>
@@ -44,6 +46,12 @@ inline constexpr std::array<FloatParameter, 17> floats {{
 inline constexpr auto shape = "shape";
 inline constexpr auto sync = "sync";
 inline constexpr auto eqEnabled = "eqEnabled";
+inline constexpr auto hm2Enabled = "hm2Enabled";
+inline constexpr std::array<FloatParameter, 3> hm2Floats {{
+    { "hm2Drive", "HM-2 Drive", 0.0f, 1.0f, 0.65f, false, "" },
+    { "hm2Low", "HM-2 Low", 0.0f, 1.0f, 0.5f, false, "" },
+    { "hm2High", "HM-2 High", 0.0f, 1.0f, 0.5f, false, "" }
+}};
 inline constexpr std::array<float, ParametricEQ::bandCount> eqDefaults {
     60.0f, 120.0f, 250.0f, 500.0f, 1000.0f, 2500.0f, 6000.0f, 12000.0f
 };
@@ -91,10 +99,14 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     SpectralPhaserDSP dsp;
     ParametricEQ eqDsp;
+    OutputLimiter limiter;
+    HM2Drive hm2;
     std::array<std::atomic<float>*, SpectralPhaserDSP::parameterCount> parameterValues {};
     std::atomic<float>* shapeValue = nullptr;
     std::atomic<float>* syncValue = nullptr;
     std::atomic<float>* eqEnabledValue = nullptr;
+    std::atomic<float>* hm2EnabledValue = nullptr;
+    std::array<std::atomic<float>*, 3> hm2Values {};
     std::array<std::array<std::atomic<float>*, 3>, ParametricEQ::bandCount> eqValues {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectralPhaserAudioProcessor)

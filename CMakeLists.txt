@@ -37,6 +37,10 @@ target_sources(SpectralPhaser PRIVATE
     Source/DSP/SpectralPhaser.h
     Source/DSP/ParametricEQ.cpp
     Source/DSP/ParametricEQ.h
+    Source/DSP/OutputLimiter.cpp
+    Source/DSP/OutputLimiter.h
+    Source/DSP/HM2Drive.cpp
+    Source/DSP/HM2Drive.h
     Source/SpectrumFifo.h
     Source/Visualisation.cpp
     Source/Visualisation.h

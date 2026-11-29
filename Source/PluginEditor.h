@@ -38,12 +38,14 @@ private:
     juce::TooltipWindow tooltipWindow { this, 700 };
     std::array<Control, 3> primary;
     std::array<Control, 8> advanced;
+    std::array<Control, 3> hm2Controls;
     juce::Label shapeLabel;
     juce::ComboBox shapeBox;
     juce::ToggleButton syncButton { "SYNC" };
     juce::TextButton phaserViewButton { "PHASER" };
     juce::TextButton eqViewButton { "8-BAND EQ" };
     juce::ToggleButton eqEnabledButton { "EQ ON" };
+    juce::ToggleButton hm2EnabledButton { "HM-2 DRIVE" };
     juce::TextButton advancedButton { "ADVANCED  +" };
     EQDisplay eq;
     ParametricEQDisplay parametricEq;
@@ -51,6 +53,8 @@ private:
     std::unique_ptr<ComboBoxAttachment> shapeAttachment;
     std::unique_ptr<ButtonAttachment> syncAttachment;
     std::unique_ptr<ButtonAttachment> eqEnabledAttachment;
+    std::unique_ptr<ButtonAttachment> hm2EnabledAttachment;
+    juce::Rectangle<int> hm2Bounds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectralPhaserAudioProcessorEditor)
 };
