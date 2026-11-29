@@ -42,8 +42,12 @@ subtle VHS-inspired scanlines and a luminous spectrogram.
 - The output spectrogram shows a scrolling FFT of the processed stereo signal,
   with frequency left to right and the newest audio at the top. Colour intensity
   represents energy from both channels; silence produces no bright trace.
-- **Shape** and **Sync** are always available. Open **Advanced** to access the
-  remaining controls without changing the existing automation parameters.
+- The **IN** and **OUT** meters show left and right sample-peak levels on a
+  -60 to 0 dBFS scale, before processing and after the limiter respectively.
+  **GR** shows the limiter's gain reduction in dB.
+- **Shape** and **Sync** are always available. **Advanced** replaces the
+  spectrogram with the remaining controls without enlarging the window;
+  **Show Spectrum** restores it. Automation parameters are unchanged.
 
 ## Requirements
 
@@ -171,8 +175,9 @@ The pre-EQ is bypassed by default, including when an older session is loaded.
 
 ### HM-2-inspired input drive
 
-The optional drive sits before the pre-EQ and phaser. It uses a biased smooth
-saturator with first-order antiderivative antialiasing, followed by three
+The optional drive sits before the pre-EQ and phaser. It uses a high-gain,
+biased saturation stage followed by a second, symmetric clipping stage, both
+using first-order antiderivative antialiasing. Three
 peaking filters: Low controls a band near 87 Hz, while High controls two
 overlapping bands near 900 Hz and 1.3 kHz. A DC blocker follows the tone
 section. Drive and filter coefficients are smoothed over 20 ms; switching
@@ -180,20 +185,28 @@ uses a 10 ms crossfade, after which bypass is bit-exact and processing stops.
 The controls default to Drive 0.65, Low 0.50 and High 0.50, with Enable off.
 Old sessions missing these parameters load those defaults.
 
-The ordering and resonant tone-control concept are inspired by
+The cascaded distortion, ordering and resonant tone-control concept are inspired by
 [Tonebox's HM-2 circuit overview](https://www.tonebox.com/circuits/boss-hm-2)
-and [David Ross's circuit analysis](https://davidrossmusicalinstruments.com/boss-hm-2-circuit-analysis/).
+and [David Ross's circuit analysis](https://davidrossmusicalinstruments.com/boss-hm-2-circuit-analysis/);
+[BOSS's HM-2W analysis](https://articles.boss.info/gain-appreciation-analyzing-the-boss-hm-2w/)
+also describes its multi-stage distortion and resonant EQ.
 The filter widths and gains, saturation curve and level are design choices,
 not measured component models. There is no oversampling; antialiasing reduces
 but does not eliminate aliasing. This is not a circuit-accurate or
-measurement-validated emulation of the pedal.
+measurement-validated emulation of the pedal. The more aggressive drive changes
+the sound of existing sessions that have HM-2 Drive enabled.
 
-An always-on, stereo-linked limiter follows the original soft clipper. It has a
-sample-peak ceiling of -1 dBFS, instantaneous attack and a 100 ms exponential
-release, without lookahead or added latency. Both channels receive the same
-gain reduction. It cannot remove distortion already created by the soft clipper
-or guarantee that reconstructed inter-sample peaks stay below 0 dBFS. The
-limiter can change the sound of existing sessions at high output levels.
+An always-on, stereo-linked limiter follows the original soft clipper. It
+estimates inter-sample peaks using 8x, 64-tap interpolation and targets
+-1 dBTP with an additional safety margin. Both channels receive the same gain
+reduction. Its 5 ms lookahead plus 64 samples of detector margin are reported
+to the host as latency; attack is 0.5 ms and release is 100 ms. A final
+sample-peak safeguard also limits samples to -1 dBFS.
+
+True-peak reconstruction is an estimate, not a certified BS.1770 meter or an
+absolute guarantee for every downstream converter. The limiter cannot remove
+distortion already created by the soft clipper, and can change the sound of
+existing sessions at high output levels.
 
 ### Signal path
 
