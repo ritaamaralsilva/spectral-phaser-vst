@@ -1,108 +1,191 @@
 # SpectralPhaser
 
-Plugin de áudio estéreo VST3/AU em C++17, JUCE e CMake, com DSP portado do
-Spectral Phaser Web Audio. Os parâmetros são automatizáveis e guardados pelo host.
+SpectralPhaser is a stereo audio effect plugin built with C++17, JUCE and CMake.
+Its DSP is ported from the Spectral Phaser Web Audio worklet. Parameters are
+available for host automation and saved with the plugin state.
 
-## Formatos e plataformas
+## Formats and platform status
 
-O VST3 é um formato multiplataforma, suportado por hosts em macOS, Windows e
-Linux. O AU (Audio Unit) é um formato da Apple, usado em macOS por hosts como
-o Logic Pro. Os dois formatos permitem usar o plugin em diferentes hosts, mas
-não implicam que o projeto tenha sido testado em todos esses sistemas.
+| Platform | Format | Status |
+| --- | --- | --- |
+| macOS | VST3 and Audio Unit (AU) | Built on Apple Silicon; earlier VST3 scaffold tested in a DAW |
+| Windows | VST3 | Build and host compatibility not yet validated |
 
-Atualmente, a configuração e a compilação foram validadas em macOS Apple
-Silicon; a compilação noutros sistemas ainda requer validação.
+VST3 is a cross-platform format; AU is an Apple format used by hosts such as
+Logic Pro. Format support does not by itself guarantee compatibility with every
+operating system or host. The current DSP build has not yet been tested in a DAW.
 
-## Requisitos
+## Requirements
 
-- macOS com Xcode ou Command Line Tools, CMake 3.22+ e Ninja
-- JUCE em `../JUCE`, relativamente a esta pasta (incluindo os submódulos necessários)
-- Um host compatível com VST3 ou Audio Units
+- CMake 3.22 or later, Ninja and a C++17 compiler
+- A JUCE source checkout at `../JUCE` relative to the project, including any
+  required submodules
+- A DAW or other host supporting the selected plugin format
 
-O projeto integra o JUCE com `add_subdirectory`; não utiliza Projucer. Os builds
-são nativos para a arquitetura escolhida pelo CMake; em Apple Silicon, executar
-as ferramentas nativamente produz um build arm64.
-Se o JUCE estiver noutro local, indique-o na configuração com
-`-DSPECTRALPHASER_JUCE_PATH=/caminho/para/JUCE`.
+JUCE is integrated with CMake's `add_subdirectory`; Projucer is not required.
+To use a different JUCE location, pass
+`-DSPECTRALPHASER_JUCE_PATH=/path/to/JUCE` when configuring. CMake caches this
+path; use a new build directory when switching JUCE checkouts.
 
-## Compilar
+## Build on macOS
 
-Na pasta do projeto:
+Install Xcode or the Command Line Tools, CMake and Ninja. From a terminal in the
+project directory:
 
 ```sh
-cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DSPECTRALPHASER_JUCE_PATH="$PWD/../JUCE"
+cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/native --target SpectralPhaser_VST3 SpectralPhaser_AU
 ```
 
-Os plugins compilados ficam nestes caminhos, relativos à pasta do projeto:
+On Apple Silicon, running the tools natively produces an arm64 build. The plugin
+bundles are created at:
 
-- VST3: `build/native/SpectralPhaser_artefacts/Release/VST3/SpectralPhaser.vst3`
-- AU: `build/native/SpectralPhaser_artefacts/Release/AU/SpectralPhaser.component`
+- `build/native/SpectralPhaser_artefacts/Release/VST3/SpectralPhaser.vst3`
+- `build/native/SpectralPhaser_artefacts/Release/AU/SpectralPhaser.component`
 
-### Instalar e testar no macOS
+### Install and test on macOS
 
-A instalação não é automática. Fecha o DAW e copia o bundle completo pelo Finder:
+Close the DAW, then copy the entire bundle in Finder:
 
-1. Para VST3, copia `SpectralPhaser.vst3` para `~/Library/Audio/Plug-Ins/VST3/`.
-2. Para AU, copia `SpectralPhaser.component` para `~/Library/Audio/Plug-Ins/Components/`.
-3. Abre o DAW, pede uma nova pesquisa de plugins se necessário e adiciona
-   **SpectralPhaser** a uma pista estéreo. O Logic Pro utiliza a versão AU.
+- VST3: copy `SpectralPhaser.vst3` to `~/Library/Audio/Plug-Ins/VST3/`.
+- AU: copy `SpectralPhaser.component` to `~/Library/Audio/Plug-Ins/Components/`.
 
-No Finder, usa **⌘ Shift G** para abrir uma destas pastas; cria-a se não existir.
-Depois de cada compilação, copia novamente o bundle e substitui a versão
-instalada para testar as alterações.
+Use **Command-Shift-G** in Finder to open a destination folder; create it if
+necessary. Reopen the DAW, rescan plugins if needed, and add SpectralPhaser to
+a stereo audio track. After rebuilding, copy the new bundle again to replace
+the installed version.
 
-Se estiver a utilizar uma cópia do JUCE noutro local, substitua o caminho no
-comando de configuração. O CMake guarda esse caminho na cache de `build/native`.
-Ao mudar de cópia do JUCE, use uma pasta de build nova para evitar conflitos
-com a cache do JUCE.
-O VS Code está configurado para usar a mesma pasta `build/native` e a base de
-comandos de compilação gerada pelo CMake para o IntelliSense.
+## Build on Windows
 
-Para executar os testes do processador:
+These steps are intended for a native Windows build but have **not yet been
+validated** for this project.
+
+Install Visual Studio or Visual Studio Build Tools with **Desktop development
+with C++** and a Windows SDK, as well as CMake and Ninja. Place JUCE next to
+the SpectralPhaser project folder. Open an **x64 Native Tools Command Prompt
+for Visual Studio**, change to the project folder, and run:
+
+```bat
+cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/native --target SpectralPhaser_VST3
+```
+
+The expected output is
+`build/native/SpectralPhaser_artefacts/Release/VST3/SpectralPhaser.vst3`.
+AU is not available on Windows.
+
+### Install and test on Windows
+
+Close the DAW and copy the complete `SpectralPhaser.vst3` bundle to
+`C:\Program Files\Common Files\VST3\` (this may require administrator
+permission). Alternatively, use a custom VST3 folder if the DAW supports it.
+Reopen the DAW, rescan plugins if needed, and add SpectralPhaser to a stereo
+audio track. After rebuilding, replace the installed bundle with the new one.
+
+## Run tests
+
+After configuring a build as above, enable and run the processor tests:
 
 ```sh
-cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DSPECTRALPHASER_JUCE_PATH="$PWD/../JUCE" -DSPECTRALPHASER_BUILD_TESTS=ON
+cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DSPECTRALPHASER_BUILD_TESTS=ON
 cmake --build build/native --target SpectralPhaserTests
 ctest --test-dir build/native --output-on-failure
 ```
 
-## Arquitetura e compatibilidade
+The same commands work in the Windows Native Tools Command Prompt. The VS Code
+workspace settings use `build/native` and a CMake-generated compilation
+database for IntelliSense.
 
-`PluginProcessor` define os parâmetros, o estado APVTS e a integração com o host;
-`Source/DSP/SpectralPhaser` contém o DSP independente e `PluginEditor` contém os
-controlos e as respetivas attachments. Os parâmetros de
-frequência e de rate usam uma escala logarítmica. Shape começa em SINE e Sync
-desligado. O estado é serializado como XML binário pelo JUCE.
+## Architecture and behavior
 
-Por canal, o DSP encadeia três filtros peaking, seis all-pass e feedback interno,
-com quatro LFOs e estados independentes. Os controlos são suavizados com constante
-temporal de 20 ms e os coeficientes com 12 ms; os seus alvos são atualizados a
-cada quatro amostras. A mistura equal-power passa pelo DC blocker, ganho de saída
-e soft clip mesmo com Mix a zero; portanto, Mix a zero não é um bypass exato.
+`PluginProcessor` defines the parameters, APVTS state and host integration;
+`Source/DSP/SpectralPhaser` contains the independent DSP engine; and
+`PluginEditor` contains the controls and attachments. Frequency and rate
+parameters use logarithmic scales. Shape defaults to SINE, and Sync is off.
+The host state is serialized as JUCE binary XML.
 
-Com Sync ativo, o BPM do host determina a divisão mais próxima de Rate; na
-ausência de um BPM válido, usa-se 120 BPM. Apenas a frequência é sincronizada,
-não a fase do transporte.
+```mermaid
+flowchart LR
+    Host["DAW / Host"]
+    Editor["Plugin Editor"]
+    State["APVTS<br/>Parameters &amp; State"]
+    Processor["Plugin Processor"]
+    DSP["SpectralPhaser DSP"]
 
-### Diferenças face ao Web Audio
+    Host <-->|"Automation &amp; saved state"| State
+    Editor <-->|"Attachments"| State
+    State -->|"Parameter values"| Processor
+    Host -->|"Stereo audio &amp; BPM"| Processor
+    Processor -->|"Audio, parameters &amp; tempo"| DSP
+    DSP -->|"Processed audio"| Processor
+    Processor -->|"Stereo output"| Host
+```
 
-- O host JUCE fornece alterações de parâmetros e BPM por bloco neste plugin; o
-  worklet original também recebe automação e sinais CV por amostra. Não há
-  entradas CV no plugin.
-- A atualização dos coeficientes mantém uma contagem contínua entre blocos;
-  o worklet reinicia a contagem em cada quantum Web Audio. Coincidem quando os
-  quanta são múltiplos de quatro.
-- RANDOM e S&H usam um gerador pseudoaleatório nativo independente por LFO e
-  canal, em vez de `Math.random()`, pelo que as sequências não são idênticas.
-- O DSP é reinicializado em `prepareToPlay`, `reset` e `releaseResources`; os estados
-  internos de filtros e LFO não são guardados no estado do host.
-- Entradas não finitas são substituídas por silêncio para impedir propagação;
-  o processamento dos valores finitos mantém as equações originais.
+Each channel has three peaking filters, six all-pass filters and internal
+feedback, driven by four LFOs with independent channel states. Controls are
+smoothed with a 20 ms time constant and coefficients with 12 ms; coefficient
+targets are updated every four samples. The equal-power mix passes through the
+DC blocker, output gain and soft clip even at Mix = 0, so that setting is not
+an exact bypass.
 
-Os IDs e o version hint dos parâmetros, a ordem das opções de Shape, o bundle ID
-`com.spectralphaser.plugin` e os códigos `SpPh`/`SpP1` são identificadores iniciais.
-Escolha identificadores de fabricante únicos antes da distribuição; alterá-los após
-lançar o plugin pode afetar a compatibilidade das sessões existentes.
+### Signal path
+
+The following path is applied independently to the left and right channels;
+feedback does not cross between them. The four LFOs modulate the filter
+frequencies, with phase offsets determined by the controls and stereo width.
+
+```mermaid
+flowchart TB
+    Input["Channel input"] --> Sum(("＋"))
+    Input -->|"Dry"| Mix["Equal-power mix"]
+    Sum --> Low["LOW peaking"]
+    Low --> AP1["All-pass 1"]
+    AP1 --> AP2["All-pass 2"]
+    AP2 --> High1["HIGH 1 peaking"]
+    High1 --> AP3["All-pass 3"]
+    AP3 --> AP4["All-pass 4"]
+    AP4 --> High2["HIGH 2 peaking"]
+    High2 --> AP5["All-pass 5"]
+    AP5 --> AP6["All-pass 6"]
+    AP6 -->|"Wet"| Mix
+    AP6 --> Feedback["tanh feedback<br/>one-sample delay"]
+    Feedback -->|"Feedback amount"| Sum
+    Mix --> DC["DC blocker"]
+    DC --> Gain["Output gain"]
+    Gain --> Clip["Soft clip"]
+    Clip --> Output["Channel output"]
+
+    LFO["LOW, HIGH 1, HIGH 2<br/>and ALL-PASS LFOs"]
+    LFO -.->|"Modulation"| Low
+    LFO -.->|"Modulation"| High1
+    LFO -.->|"Modulation"| High2
+    LFO -.->|"Modulation"| AP1
+    LFO -.->|"Modulation"| AP2
+    LFO -.->|"Modulation"| AP3
+    LFO -.->|"Modulation"| AP4
+    LFO -.->|"Modulation"| AP5
+    LFO -.->|"Modulation"| AP6
+```
+
+With Sync enabled, the host BPM selects the closest Rate division. If no valid
+BPM is available, the plugin uses 120 BPM. Only the frequency is synchronized,
+not the LFO phase to the transport.
+
+### Differences from Web Audio
+
+- This plugin reads host parameters and BPM once per block. The worklet also
+  supports per-sample automation and CV signals; the plugin has no CV inputs.
+- Coefficient updates use a continuous counter across blocks. The worklet
+  restarts the counter each audio quantum; they coincide when quanta are
+  multiples of four.
+- RANDOM and S&H use a native pseudo-random generator per LFO and channel,
+  rather than `Math.random()`, so the sequences differ.
+- DSP state resets on `prepareToPlay`, `reset` and `releaseResources`. Filter
+  and LFO histories are not saved in the host state.
+- Non-finite input is replaced with silence to prevent propagation; finite
+  values follow the original equations.
+
+The parameter IDs and version hints, Shape option order, bundle ID
+`com.spectralphaser.plugin`, and codes `SpPh`/`SpP1` are initial identifiers.
+Choose unique manufacturer identifiers before distribution; changing them after
+release may affect compatibility with existing sessions.
