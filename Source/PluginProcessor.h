@@ -94,6 +94,8 @@ public:
     std::atomic<double> spectrumSampleRate { 44100.0 };
     std::array<std::array<std::atomic<float>, 3>, 2> liveBandFrequencies {};
     std::array<std::atomic<float>, 2> liveLfo {};
+    std::array<std::atomic<float>, 2> inputPeaks {}, outputPeaks {};
+    std::atomic<float> gainReduction {};
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

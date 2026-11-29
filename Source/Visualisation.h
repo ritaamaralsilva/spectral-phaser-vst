@@ -4,6 +4,19 @@
 
 #include <juce_dsp/juce_dsp.h>
 
+class LevelMeters final : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    explicit LevelMeters(SpectralPhaserAudioProcessor& processor);
+    void paint(juce::Graphics& graphics) override;
+
+private:
+    void timerCallback() override;
+    SpectralPhaserAudioProcessor& owner;
+    std::array<float, 2> input {}, output {};
+    float reduction = 0.0f;
+};
+
 class Spectrogram final : public juce::Component, private juce::Timer
 {
 public:

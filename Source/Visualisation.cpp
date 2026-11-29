@@ -73,6 +73,62 @@ void drawLfoMeter(juce::Graphics& g, const SpectralPhaserAudioProcessor& owner, 
 }
 }
 
+LevelMeters::LevelMeters(SpectralPhaserAudioProcessor& processor) : owner(processor)
+{
+    setName("Input and output meters");
+    setTooltip("Stereo sample peaks: -60 to 0 dBFS. GR shows limiter gain reduction in dB.");
+    for (auto& peak : owner.inputPeaks) peak.store(0.0f);
+    for (auto& peak : owner.outputPeaks) peak.store(0.0f);
+    owner.gainReduction.store(0.0f);
+    startTimerHz(30);
+}
+
+void LevelMeters::timerCallback()
+{
+    for (std::size_t channel = 0; channel < input.size(); ++channel)
+    {
+        input[channel] = std::max(owner.inputPeaks[channel].exchange(0.0f), input[channel] * 0.92f);
+        output[channel] = std::max(owner.outputPeaks[channel].exchange(0.0f), output[channel] * 0.92f);
+    }
+    reduction = std::max(owner.gainReduction.exchange(0.0f), reduction * 0.92f);
+    repaint();
+}
+
+void LevelMeters::paint(juce::Graphics& g)
+{
+    drawPanel(g, getLocalBounds().toFloat());
+    auto area = getLocalBounds().reduced(8, 5);
+    const auto drawMeter = [&g](juce::Rectangle<int> bounds, const char* name, const std::array<float, 2>& levels)
+    {
+        g.setColour(PastelTheme::screenText);
+        g.setFont(10.0f);
+        g.drawText(name, bounds.removeFromLeft(30), juce::Justification::centredLeft);
+        for (int channel = 0; channel < 2; ++channel)
+        {
+            auto row = bounds.removeFromTop(13);
+            g.setColour(PastelTheme::screenMuted);
+            g.drawText(channel == 0 ? "L" : "R", row.removeFromLeft(10), juce::Justification::centredLeft);
+            const auto bar = row.toFloat().reduced(0.0f, 3.0f);
+            g.setColour(juce::Colour(0xff514060));
+            g.fillRoundedRectangle(bar, 2.0f);
+            const auto db = juce::Decibels::gainToDecibels(levels[static_cast<std::size_t>(channel)], -60.0f);
+            auto fill = bar.withWidth(bar.getWidth() * juce::jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f));
+            g.setColour(channel == 0 ? PastelTheme::surfGreen : PastelTheme::pink);
+            g.fillRoundedRectangle(fill, 2.0f);
+        }
+    };
+    auto inputArea = area.removeFromLeft((area.getWidth() - 54) / 2);
+    auto outputArea = area.removeFromLeft(area.getWidth() - 54);
+    drawMeter(inputArea, "IN", input);
+    drawMeter(outputArea, "OUT", output);
+    g.setColour(PastelTheme::screenMuted);
+    g.setFont(10.0f);
+    const auto gain = std::max(1.0e-6f, 1.0f - reduction);
+    g.setFont(9.0f);
+    g.drawText("GR " + juce::String(-juce::Decibels::gainToDecibels(gain), 1) + " dB",
+               area, juce::Justification::centredRight);
+}
+
 Spectrogram::Spectrogram(SpectralPhaserAudioProcessor& processor) : owner(processor)
 {
     image.clear(image.getBounds(), PastelTheme::screen);

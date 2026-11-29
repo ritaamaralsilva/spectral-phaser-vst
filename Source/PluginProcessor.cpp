@@ -7,6 +7,25 @@
 
 namespace
 {
+void publishPeak(std::atomic<float>& destination, float value)
+{
+    auto previous = destination.load(std::memory_order_relaxed);
+    while (value > previous && !destination.compare_exchange_weak(previous, value, std::memory_order_relaxed)) {}
+}
+
+void measurePeaks(const juce::AudioBuffer<float>& buffer, std::array<std::atomic<float>, 2>& destination)
+{
+    for (int channel = 0; channel < 2; ++channel)
+    {
+        float peak = 0.0f;
+        const auto* samples = buffer.getReadPointer(channel);
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+            if (std::isfinite(samples[i]))
+                peak = std::max(peak, std::abs(samples[i]));
+        publishPeak(destination[static_cast<std::size_t>(channel)], peak);
+    }
+}
+
 juce::NormalisableRange<float> makeRange(const SpectralPhaserParameters::FloatParameter& parameter)
 {
     if (!parameter.logarithmic)
@@ -92,6 +111,7 @@ void SpectralPhaserAudioProcessor::prepareToPlay(double sampleRate, int)
     dsp.prepare(sampleRate);
     eqDsp.prepare(sampleRate);
     limiter.prepare(sampleRate);
+    setLatencySamples(limiter.getLatencySamples());
     hm2.prepare(sampleRate);
     spectrumSampleRate.store(sampleRate, std::memory_order_relaxed);
 }
@@ -112,6 +132,9 @@ void SpectralPhaserAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     if (buffer.getNumChannels() < 2)
         return;
 
+    const auto visualising = spectrumEnabled.load(std::memory_order_relaxed);
+    if (visualising)
+        measurePeaks(buffer, inputPeaks);
     SpectralPhaserDSP::Parameters values;
     for (std::size_t i = 0; i < parameterValues.size(); ++i)
         values.values[i] = static_cast<double>(parameterValues[i]->load(std::memory_order_relaxed));
@@ -141,8 +164,10 @@ void SpectralPhaserAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     eqDsp.process(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples(), eqParameters);
     dsp.process(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples(), values);
     limiter.process(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples());
-    if (spectrumEnabled.load(std::memory_order_relaxed))
+    if (visualising)
     {
+        measurePeaks(buffer, outputPeaks);
+        publishPeak(gainReduction, 1.0f - limiter.getBlockGain());
         const auto& frequencies = dsp.getBandFrequencies();
         const auto& modulation = dsp.getAllPassModulation();
         for (std::size_t channel = 0; channel < frequencies.size(); ++channel)
