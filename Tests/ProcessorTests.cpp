@@ -1,4 +1,5 @@
 #include "../Source/PluginProcessor.h"
+#include "../Source/PluginEditor.h"
 
 #include <cmath>
 #include <iostream>
@@ -144,6 +145,103 @@ bool robustnessTests()
     return passed;
 }
 
+bool parametricEQTests()
+{
+    bool passed = true;
+    ParametricEQ eq;
+    eq.prepare(48000.0);
+    ParametricEQ::Parameters p;
+    std::array<float, 256> left {}, right {};
+    for (std::size_t i = 0; i < left.size(); ++i)
+        left[i] = right[i] = static_cast<float>(std::sin(static_cast<double>(i) * 0.1) * 0.02);
+    const auto original = left;
+    eq.process(left.data(), right.data(), 256, p);
+    passed &= check(left == original && right == original, "disabled EQ is bit-exact bypass");
+    p.enabled = true;
+    for (int block = 0; block < 40; ++block)
+    {
+        left = original;
+        right = original;
+        eq.process(left.data(), right.data(), 256, p);
+        for (std::size_t i = 0; i < left.size(); ++i)
+            passed &= check(std::abs(left[i] - original[i]) < 1.0e-6f
+                            && std::abs(right[i] - original[i]) < 1.0e-6f,
+                            "neutral EQ is transparent");
+    }
+    for (const auto gain : { -12.0, 12.0 })
+    {
+        eq.reset();
+        p.enabled = true;
+        p.bands[0] = { 1000.0, gain, 1.0 };
+        double inputEnergy = 0.0, outputEnergy = 0.0;
+        for (int block = 0; block < 250; ++block)
+        {
+            for (std::size_t i = 0; i < left.size(); ++i)
+            {
+                const auto n = static_cast<double>(block * 256) + static_cast<double>(i);
+                left[i] = static_cast<float>(0.02 * std::sin(2.0 * 3.14159265358979323846 * 1000.0 * n / 48000.0));
+                right[i] = 0.0f;
+                if (block >= 150) inputEnergy += left[i] * left[i];
+            }
+            eq.process(left.data(), right.data(), 256, p);
+            if (block >= 150)
+                for (std::size_t i = 0; i < left.size(); ++i)
+                {
+                    outputEnergy += left[i] * left[i];
+                    passed &= check(std::abs(right[i]) < 1.0e-8f, "EQ channels are independent");
+                }
+        }
+        const auto ratio = std::sqrt(outputEnergy / inputEnergy);
+        const auto expected = std::pow(10.0, gain / 20.0);
+        passed &= check(std::abs(ratio - expected) < 0.06, "EQ boost and cut match requested gain");
+    }
+    p.enabled = false;
+    for (int block = 0; block < 40; ++block)
+    {
+        left = original;
+        right = original;
+        eq.process(left.data(), right.data(), 256, p);
+    }
+    left = original;
+    right = original;
+    eq.process(left.data(), right.data(), 256, p);
+    passed &= check(left == original && right == original, "disabled EQ returns to exact bypass after fade");
+
+    SpectralPhaserAudioProcessor processor;
+    for (std::size_t band = 0; band < ParametricEQ::bandCount; ++band)
+        for (const auto* field : { "Frequency", "Gain", "Q" })
+        {
+            const auto* parameter = processor.parameters.getParameter(SpectralPhaserParameters::eqId(band, field));
+            passed &= check(parameter != nullptr && parameter->isAutomatable(), "EQ band parameter is automatable");
+        }
+    auto legacyState = processor.parameters.copyState();
+    for (int i = legacyState.getNumChildren(); --i >= 0;)
+        if (legacyState.getChild(i).getProperty("id").toString().startsWith("eq"))
+            legacyState.removeChild(i, nullptr);
+    juce::MemoryBlock legacy;
+    if (const auto xml = legacyState.createXml())
+        juce::AudioProcessor::copyXmlToBinary(*xml, legacy);
+    auto* enabled = processor.parameters.getParameter("eqEnabled");
+    auto* gain = processor.parameters.getParameter("eq1Gain");
+    if (!check(enabled != nullptr && gain != nullptr, "new EQ parameters exist"))
+        return false;
+    enabled->setValueNotifyingHost(1.0f);
+    gain->setValueNotifyingHost(gain->convertTo0to1(9.0f));
+    processor.setStateInformation(legacy.getData(), static_cast<int>(legacy.getSize()));
+    passed &= check(enabled->getValue() < 0.5f && std::abs(gain->convertFrom0to1(gain->getValue())) < 1.0e-5f,
+                    "legacy sessions restore the new EQ to bypassed defaults");
+    enabled->setValueNotifyingHost(1.0f);
+    gain->setValueNotifyingHost(gain->convertTo0to1(-6.0f));
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+    gain->setValueNotifyingHost(gain->convertTo0to1(4.0f));
+    enabled->setValueNotifyingHost(0.0f);
+    processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    passed &= check(enabled->getValue() > 0.5f && std::abs(gain->convertFrom0to1(gain->getValue()) + 6.0f) < 1.0e-5f,
+                    "EQ state is restored");
+    return passed;
+}
+
 class TestPlayHead final : public juce::AudioPlayHead
 {
 public:
@@ -237,6 +335,161 @@ bool integrationTests()
                     "dry mix retains the original DC blocker");
     return passed;
 }
+
+bool interfaceTests()
+{
+    bool passed = true;
+    SpectralPhaserAudioProcessor processor;
+    processor.prepareToPlay(48000.0, 512);
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+        passed &= check(processor.spectrumEnabled.load(), "editor enables output analysis");
+        juce::AudioBuffer<float> audio(2, 512);
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+        {
+            audio.setSample(0, i, 0.1f);
+            audio.setSample(1, i, -0.1f);
+        }
+        juce::MidiBuffer midi;
+        processor.processBlock(audio, midi);
+        std::array<SpectrumFifo::Frame, 512> frames {};
+        passed &= check(processor.spectrumFifo.pop(frames.data(), 512) == 512, "output frames reach the analyser");
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+            passed &= check(std::abs(frames[static_cast<std::size_t>(i)].left - audio.getSample(0, i)) < 1.0e-7f
+                            && std::abs(frames[static_cast<std::size_t>(i)].right - audio.getSample(1, i)) < 1.0e-7f,
+                            "analyser receives both processed channels");
+
+        juce::Slider* rateSlider = nullptr;
+        juce::TextButton* advancedButton = nullptr;
+        EQDisplay* eq = nullptr;
+        ParametricEQDisplay* parametricEq = nullptr;
+        juce::TextButton* phaserView = nullptr;
+        juce::TextButton* eqView = nullptr;
+        juce::ToggleButton* eqEnabled = nullptr;
+        Spectrogram* spectrogram = nullptr;
+        for (auto* child : editor->getChildren())
+        {
+            if (auto* slider = dynamic_cast<juce::Slider*>(child))
+                if (slider->getName() == "Rate") rateSlider = slider;
+            if (auto* button = dynamic_cast<juce::TextButton*>(child))
+            {
+                advancedButton = button;
+                if (button->getButtonText() == "PHASER") phaserView = button;
+                if (button->getButtonText() == "8-BAND EQ") eqView = button;
+            }
+            if (auto* button = dynamic_cast<juce::ToggleButton*>(child))
+                if (button->getButtonText() == "EQ ON") eqEnabled = button;
+            if (auto* display = dynamic_cast<EQDisplay*>(child))
+                eq = display;
+            if (auto* display = dynamic_cast<ParametricEQDisplay*>(child))
+                parametricEq = display;
+            if (auto* display = dynamic_cast<Spectrogram*>(child))
+                spectrogram = display;
+        }
+        passed &= check(rateSlider != nullptr && advancedButton != nullptr && eq != nullptr
+                        && spectrogram != nullptr && parametricEq != nullptr && phaserView != nullptr
+                        && eqView != nullptr && eqEnabled != nullptr, "interface controls exist");
+        if (rateSlider == nullptr || advancedButton == nullptr || eq == nullptr || spectrogram == nullptr
+            || parametricEq == nullptr || phaserView == nullptr || eqView == nullptr || eqEnabled == nullptr) return false;
+        phaserView->onClick();
+        passed &= check(eq->isVisible() && !parametricEq->isVisible(), "phaser view can be selected");
+        eqView->onClick();
+        passed &= check(!eq->isVisible() && parametricEq->isVisible(), "eight-band EQ view can be selected");
+        eqEnabled->setToggleState(true, juce::sendNotificationSync);
+        passed &= check(processor.parameters.getRawParameterValue("eqEnabled")->load() > 0.5f,
+                        "EQ toggle changes the host parameter");
+        const auto before = spectrogram->createComponentSnapshot(spectrogram->getLocalBounds());
+        for (int block = 0; block < 8; ++block)
+        {
+            for (int i = 0; i < audio.getNumSamples(); ++i)
+            {
+                const auto signal = static_cast<float>(0.2 * std::sin(2.0 * 3.14159265358979323846
+                                                                     * 1000.0 * (block * 512 + i) / 48000.0));
+                audio.setSample(0, i, signal);
+                audio.setSample(1, i, -signal);
+            }
+            processor.processBlock(audio, midi);
+        }
+        int changedPixels = 0;
+        float brightestSignal = 0.0f;
+        for (int attempt = 0; attempt < 50 && changedPixels == 0; ++attempt)
+        {
+            juce::Thread::sleep(10);
+            juce::Timer::callPendingTimersSynchronously();
+            const auto after = spectrogram->createComponentSnapshot(spectrogram->getLocalBounds());
+            for (int y = 36; y < after.getHeight() - 34; ++y)
+                for (int x = 16; x < after.getWidth() - 16; ++x)
+                    if (before.getPixelAt(x, y) != after.getPixelAt(x, y))
+                    {
+                        ++changedPixels;
+                        brightestSignal = std::max(brightestSignal, after.getPixelAt(x, y).getBrightness());
+                    }
+        }
+        passed &= check(changedPixels > 50, "stereo output produces a live spectrogram");
+        passed &= check(brightestSignal > 0.55f, "moderate output produces a bright spectrogram trace");
+        rateSlider->setValue(2.0, juce::sendNotificationSync);
+        passed &= check(std::abs(processor.parameters.getRawParameterValue("rate")->load() - 2.0f) < 1.0e-5f,
+                        "main control updates automation parameter");
+        const auto initialHeight = editor->getHeight();
+        advancedButton->onClick();
+        passed &= check(editor->getHeight() > initialHeight, "advanced panel opens");
+        advancedButton->onClick();
+        passed &= check(editor->getHeight() == initialHeight, "advanced panel closes");
+
+        const auto plot = eq->getLocalBounds().toFloat().reduced(20.0f).withTrimmedTop(28.0f).withTrimmedBottom(15.0f);
+        const auto x = plot.getX() + std::log(87.0f / 20.0f) / std::log(1000.0f) * plot.getWidth();
+        const auto y = plot.getBottom() - (0.58f * (5.0f + 0.42f * 11.0f) / 24.0f) * plot.getHeight();
+        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+        const auto time = juce::Time::getCurrentTime();
+        const auto makeEvent = [&](juce::Point<float> point)
+        {
+            return juce::MouseEvent(source, point, juce::ModifierKeys::leftButtonModifier,
+                                    0.0f, 0.0f, 0.0f, 0.0f, 0.0f, eq, eq, time,
+                                    { x, y }, time, 1, true);
+        };
+        eq->mouseDown(makeEvent({ x, y }));
+        eq->mouseDrag(makeEvent({ x + 70.0f, y - 20.0f }));
+        eq->mouseUp(makeEvent({ x + 70.0f, y - 20.0f }));
+        passed &= check(processor.parameters.getRawParameterValue("lowFrequency")->load() > 87.0f
+                        && processor.parameters.getRawParameterValue("low")->load() > 0.58f,
+                        "dragging the EQ updates frequency and intensity");
+        const auto eqPlot = parametricEq->getLocalBounds().toFloat().reduced(20.0f).withTrimmedTop(28.0f).withTrimmedBottom(15.0f);
+        const auto eqX = eqPlot.getX() + std::log(1000.0f / 20.0f) / std::log(1000.0f) * eqPlot.getWidth();
+        const auto eqY = eqPlot.getCentreY();
+        const auto paramEvent = [&](juce::Point<float> point)
+        {
+            return juce::MouseEvent(source, point, juce::ModifierKeys::leftButtonModifier,
+                                    0.0f, 0.0f, 0.0f, 0.0f, 0.0f, parametricEq, parametricEq, time,
+                                    { eqX, eqY }, time, 1, true);
+        };
+        parametricEq->mouseDown(paramEvent({ eqX, eqY }));
+        parametricEq->mouseDrag(paramEvent({ eqX + 30.0f, eqY + 20.0f }));
+        parametricEq->mouseUp(paramEvent({ eqX + 30.0f, eqY + 20.0f }));
+        passed &= check(processor.parameters.getRawParameterValue("eq5Frequency")->load() > 1000.0f
+                        && processor.parameters.getRawParameterValue("eq5Gain")->load() < -1.0f,
+                        "parametric EQ point edits frequency and cut");
+        juce::MouseWheelDetails wheel;
+        wheel.deltaY = 1.0f;
+        parametricEq->mouseWheelMove(paramEvent({ eqX + 30.0f, eqY + 20.0f }), wheel);
+        passed &= check(processor.parameters.getRawParameterValue("eq5Q")->load() > 1.0f,
+                        "mouse wheel adjusts band Q");
+        passed &= check(processor.liveBandFrequencies[0][0].load() > 20.0f,
+                        "live LFO-modulated frequencies are published");
+        const auto initialLfo = processor.liveLfo[0].load();
+        const auto initialFrequency = processor.liveBandFrequencies[0][0].load();
+        for (int block = 0; block < 20; ++block)
+            processor.processBlock(audio, midi);
+        passed &= check(std::abs(processor.liveLfo[0].load() - initialLfo) > 0.001f
+                        && std::abs(processor.liveBandFrequencies[0][0].load() - initialFrequency) > 0.01f,
+                        "published LFO and band frequencies change during processing");
+
+        const auto screenshot = editor->createComponentSnapshot(editor->getLocalBounds());
+        passed &= check(screenshot.isValid(), "interface renders");
+    }
+    passed &= check(!processor.spectrumEnabled.load(), "closing editor disables output analysis");
+    processor.releaseResources();
+    return passed;
+}
 }
 
 int main()
@@ -267,7 +520,9 @@ int main()
     processor.releaseResources();
     passed &= referenceTests();
     passed &= robustnessTests();
+    passed &= parametricEQTests();
     passed &= integrationTests();
+    passed &= interfaceTests();
 
     auto* rate = processor.parameters.getParameter("rate");
     auto* shape = processor.parameters.getParameter("shape");
