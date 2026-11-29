@@ -66,7 +66,7 @@ void HolographicLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, i
 }
 
 SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralPhaserAudioProcessor& owner)
-    : AudioProcessorEditor(&owner), eq(owner), parametricEq(owner), spectrogram(owner)
+    : AudioProcessorEditor(&owner), levelMeters(owner), eq(owner), parametricEq(owner), spectrogram(owner)
 {
     setLookAndFeel(&lookAndFeel);
     constexpr std::array<std::size_t, 3> mainIndices { 0, 1, 4 };
@@ -136,6 +136,7 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
     shapeAttachment = std::make_unique<ComboBoxAttachment>(owner.parameters, SpectralPhaserParameters::shape, shapeBox);
     syncAttachment = std::make_unique<ButtonAttachment>(owner.parameters, SpectralPhaserParameters::sync, syncButton);
     addAndMakeVisible(eq);
+    addAndMakeVisible(levelMeters);
     addAndMakeVisible(parametricEq);
     eq.setVisible(false);
     addAndMakeVisible(spectrogram);
@@ -155,16 +156,18 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
     eqViewButton.onClick = [selectView] { selectView(true); };
     selectView(true);
     addAndMakeVisible(advancedButton);
+    advancedButton.setTooltip("Switch between the spectrogram and advanced controls");
     advancedButton.onClick = [this]
     {
         const bool open = !advanced[0].slider.isVisible();
+        spectrogram.setVisible(!open);
         for (auto& control : advanced)
         {
             control.slider.setVisible(open);
             control.label.setVisible(open);
         }
-        advancedButton.setButtonText(open ? "ADVANCED  -" : "ADVANCED  +");
-        setSize(1000, open ? 990 : 810);
+        advancedButton.setButtonText(open ? "SHOW SPECTRUM" : "ADVANCED  +");
+        repaint(advancedBounds);
     };
     setSize(1000, 810);
 }
@@ -205,10 +208,18 @@ void SpectralPhaserAudioProcessorEditor::paint(juce::Graphics& g)
     g.fillRoundedRectangle(hm2Bounds.toFloat(), 10.0f);
     g.setColour(juce::Colour(0xffba9fb8));
     g.drawRoundedRectangle(hm2Bounds.toFloat().reduced(0.5f), 10.0f, 1.0f);
+    if (advanced[0].slider.isVisible())
+    {
+        g.setColour(juce::Colour(0x99fff5fa));
+        g.fillRoundedRectangle(advancedBounds.toFloat(), 10.0f);
+        g.setColour(juce::Colour(0xffba9fb8));
+        g.drawRoundedRectangle(advancedBounds.toFloat().reduced(0.5f), 10.0f, 1.0f);
+    }
 }
 
 void SpectralPhaserAudioProcessorEditor::resized()
 {
+    levelMeters.setBounds(480, 18, 320, 44);
     auto content = getLocalBounds().reduced(24);
     content.removeFromTop(68);
     auto top = content.removeFromTop(150);
@@ -235,7 +246,8 @@ void SpectralPhaserAudioProcessorEditor::resized()
     eq.setBounds(graphBounds);
     parametricEq.setBounds(graphBounds);
     content.removeFromTop(10);
-    spectrogram.setBounds(content.removeFromTop(175));
+    advancedBounds = content.removeFromTop(175);
+    spectrogram.setBounds(advancedBounds);
     content.removeFromTop(10);
     hm2Bounds = content.removeFromTop(100);
     auto hm2Content = hm2Bounds.reduced(12);
@@ -249,10 +261,10 @@ void SpectralPhaserAudioProcessorEditor::resized()
     }
     content.removeFromTop(10);
     advancedButton.setBounds(content.removeFromTop(32).removeFromRight(160));
-    content.removeFromTop(8);
+    auto advancedContent = advancedBounds.reduced(12, 12);
     for (int row = 0; row < 2; ++row)
     {
-        auto rowBounds = content.removeFromTop(70);
+        auto rowBounds = advancedContent.removeFromTop(70);
         for (int column = 0; column < 4; ++column)
         {
             auto cell = rowBounds.removeFromLeft(rowBounds.getWidth() / (4 - column)).reduced(6, 0);

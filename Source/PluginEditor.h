@@ -47,6 +47,7 @@ private:
     juce::ToggleButton eqEnabledButton { "EQ ON" };
     juce::ToggleButton hm2EnabledButton { "HM-2 DRIVE" };
     juce::TextButton advancedButton { "ADVANCED  +" };
+    LevelMeters levelMeters;
     EQDisplay eq;
     ParametricEQDisplay parametricEq;
     Spectrogram spectrogram;
@@ -55,6 +56,7 @@ private:
     std::unique_ptr<ButtonAttachment> eqEnabledAttachment;
     std::unique_ptr<ButtonAttachment> hm2EnabledAttachment;
     juce::Rectangle<int> hm2Bounds;
+    juce::Rectangle<int> advancedBounds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectralPhaserAudioProcessorEditor)
 };
