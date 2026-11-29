@@ -1,14 +1,23 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "Visualisation.h"
 
 #include <memory>
+
+class HolographicLookAndFeel final : public juce::LookAndFeel_V4
+{
+public:
+    HolographicLookAndFeel();
+    void drawRotarySlider(juce::Graphics&, int x, int y, int width, int height,
+                          float sliderPosition, float startAngle, float endAngle, juce::Slider&) override;
+};
 
 class SpectralPhaserAudioProcessorEditor final : public juce::AudioProcessorEditor
 {
 public:
     explicit SpectralPhaserAudioProcessorEditor(SpectralPhaserAudioProcessor&);
-    ~SpectralPhaserAudioProcessorEditor() override = default;
+    ~SpectralPhaserAudioProcessorEditor() override;
 
     void paint(juce::Graphics& graphics) override;
     void resized() override;
@@ -25,12 +34,23 @@ private:
         std::unique_ptr<SliderAttachment> attachment;
     };
 
-    std::array<Control, SpectralPhaserParameters::floats.size()> controls;
+    HolographicLookAndFeel lookAndFeel;
+    juce::TooltipWindow tooltipWindow { this, 700 };
+    std::array<Control, 3> primary;
+    std::array<Control, 8> advanced;
     juce::Label shapeLabel;
     juce::ComboBox shapeBox;
-    juce::ToggleButton syncButton { "Sync" };
+    juce::ToggleButton syncButton { "SYNC" };
+    juce::TextButton phaserViewButton { "PHASER" };
+    juce::TextButton eqViewButton { "8-BAND EQ" };
+    juce::ToggleButton eqEnabledButton { "EQ ON" };
+    juce::TextButton advancedButton { "ADVANCED  +" };
+    EQDisplay eq;
+    ParametricEQDisplay parametricEq;
+    Spectrogram spectrogram;
     std::unique_ptr<ComboBoxAttachment> shapeAttachment;
     std::unique_ptr<ButtonAttachment> syncAttachment;
+    std::unique_ptr<ButtonAttachment> eqEnabledAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectralPhaserAudioProcessorEditor)
 };

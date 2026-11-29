@@ -40,6 +40,8 @@ void SpectralPhaserDSP::reset()
 {
     channels = {};
     phases = {};
+    bandFrequencies = {};
+    allPassModulation = {};
     controls = {};
     coefficientCounter = 0;
     for (auto& channel : channels)
@@ -186,6 +188,7 @@ void SpectralPhaserDSP::process(float* left, float* right, int numSamples, const
             const auto high1Mod = channel.lfos[1].next(phases[1] + c[phase] + stereoPhase, shape);
             const auto high2Mod = channel.lfos[2].next(phases[2] - c[phase] * 0.37 + stereoPhase, shape);
             const auto allPassMod = channel.lfos[3].next(phases[3] + c[phase] * 0.25 + stereoPhase, shape);
+            allPassModulation[channelIndex] = static_cast<float>(allPassMod);
 
             if (updateCoefficients)
             {
@@ -199,11 +202,19 @@ void SpectralPhaserDSP::process(float* left, float* right, int numSamples, const
                 }
                 const auto q = 0.6 + c[resonance] * 5.4;
                 const auto gain = 5.0 + c[resonance] * 11.0;
-                channel.bands[0].target = peakingCoefficients(c[lowFrequency] * std::exp2(lowMod * modulationDepth * 1.35),
+                const auto lowCentre = c[lowFrequency] * std::exp2(lowMod * modulationDepth * 1.35);
+                const auto high1Centre = c[high1Frequency] * std::exp2(high1Mod * modulationDepth * 1.05);
+                const auto high2Centre = c[high2Frequency] * std::exp2(high2Mod * modulationDepth * 0.9);
+                bandFrequencies[channelIndex] = {
+                    static_cast<float>(std::clamp(lowCentre, 20.0, sampleRate * 0.45)),
+                    static_cast<float>(std::clamp(high1Centre, 20.0, sampleRate * 0.45)),
+                    static_cast<float>(std::clamp(high2Centre, 20.0, sampleRate * 0.45))
+                };
+                channel.bands[0].target = peakingCoefficients(lowCentre,
                                                                q, c[low] * gain, sampleRate);
-                channel.bands[1].target = peakingCoefficients(c[high1Frequency] * std::exp2(high1Mod * modulationDepth * 1.05),
+                channel.bands[1].target = peakingCoefficients(high1Centre,
                                                                q * 0.88, c[high1] * (gain + 2.0), sampleRate);
-                channel.bands[2].target = peakingCoefficients(c[high2Frequency] * std::exp2(high2Mod * modulationDepth * 0.9),
+                channel.bands[2].target = peakingCoefficients(high2Centre,
                                                                q * 0.76, c[high2] * (gain + 2.0), sampleRate);
             }
 

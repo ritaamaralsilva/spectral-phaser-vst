@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "DSP/SpectralPhaser.h"
+#include "DSP/ParametricEQ.h"
+#include "SpectrumFifo.h"
 
 #include <array>
 
@@ -41,6 +43,14 @@ inline constexpr std::array<FloatParameter, 17> floats {{
 
 inline constexpr auto shape = "shape";
 inline constexpr auto sync = "sync";
+inline constexpr auto eqEnabled = "eqEnabled";
+inline constexpr std::array<float, ParametricEQ::bandCount> eqDefaults {
+    60.0f, 120.0f, 250.0f, 500.0f, 1000.0f, 2500.0f, 6000.0f, 12000.0f
+};
+inline juce::String eqId(std::size_t band, const char* field)
+{
+    return "eq" + juce::String(static_cast<int>(band + 1)) + field;
+}
 }
 
 class SpectralPhaserAudioProcessor final : public juce::AudioProcessor
@@ -71,13 +81,21 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState parameters;
+    SpectrumFifo spectrumFifo;
+    std::atomic<bool> spectrumEnabled { false };
+    std::atomic<double> spectrumSampleRate { 44100.0 };
+    std::array<std::array<std::atomic<float>, 3>, 2> liveBandFrequencies {};
+    std::array<std::atomic<float>, 2> liveLfo {};
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     SpectralPhaserDSP dsp;
+    ParametricEQ eqDsp;
     std::array<std::atomic<float>*, SpectralPhaserDSP::parameterCount> parameterValues {};
     std::atomic<float>* shapeValue = nullptr;
     std::atomic<float>* syncValue = nullptr;
+    std::atomic<float>* eqEnabledValue = nullptr;
+    std::array<std::array<std::atomic<float>*, 3>, ParametricEQ::bandCount> eqValues {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectralPhaserAudioProcessor)
 };

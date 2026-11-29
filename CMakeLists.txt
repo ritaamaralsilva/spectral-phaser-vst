@@ -35,6 +35,12 @@ target_sources(SpectralPhaser PRIVATE
     Source/PluginEditor.h
     Source/DSP/SpectralPhaser.cpp
     Source/DSP/SpectralPhaser.h
+    Source/DSP/ParametricEQ.cpp
+    Source/DSP/ParametricEQ.h
+    Source/SpectrumFifo.h
+    Source/Visualisation.cpp
+    Source/Visualisation.h
+    Source/PastelTheme.h
 )
 
 target_compile_definitions(SpectralPhaser PUBLIC
@@ -46,6 +52,7 @@ target_compile_definitions(SpectralPhaser PUBLIC
 target_link_libraries(SpectralPhaser PRIVATE
     juce::juce_audio_processors
     juce::juce_gui_basics
+    juce::juce_dsp
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )

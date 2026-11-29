@@ -37,6 +37,11 @@ SpectralPhaserAudioProcessor::SpectralPhaserAudioProcessor()
         parameterValues[i] = parameters.getRawParameterValue(SpectralPhaserParameters::floats[i].id);
     shapeValue = parameters.getRawParameterValue(SpectralPhaserParameters::shape);
     syncValue = parameters.getRawParameterValue(SpectralPhaserParameters::sync);
+    eqEnabledValue = parameters.getRawParameterValue(SpectralPhaserParameters::eqEnabled);
+    constexpr std::array<const char*, 3> fields { "Frequency", "Gain", "Q" };
+    for (std::size_t band = 0; band < eqValues.size(); ++band)
+        for (std::size_t field = 0; field < fields.size(); ++field)
+            eqValues[band][field] = parameters.getRawParameterValue(SpectralPhaserParameters::eqId(band, fields[field]));
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout SpectralPhaserAudioProcessor::createParameterLayout()
@@ -53,12 +58,35 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpectralPhaserAudioProcessor
         juce::StringArray { "SINE", "TRI", "SQUARE", "RANDOM", "S&H" }, 0));
     layout.add(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { SpectralPhaserParameters::sync, 1 }, "Sync", false));
+    layout.add(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { SpectralPhaserParameters::eqEnabled, 2 }, "8-band EQ Enabled", false));
+    for (std::size_t band = 0; band < ParametricEQ::bandCount; ++band)
+    {
+        const auto name = "EQ " + juce::String(static_cast<int>(band + 1));
+        const SpectralPhaserParameters::FloatParameter frequency {
+            "", "", 20.0f, 20000.0f, SpectralPhaserParameters::eqDefaults[band], true, ""
+        };
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { SpectralPhaserParameters::eqId(band, "Frequency"), 2 },
+            name + " Frequency", makeRange(frequency), frequency.initial));
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { SpectralPhaserParameters::eqId(band, "Gain"), 2 },
+            name + " Gain", juce::NormalisableRange<float> { -12.0f, 12.0f }, 0.0f));
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { SpectralPhaserParameters::eqId(band, "Q"), 2 },
+            name + " Q", juce::NormalisableRange<float> { 0.25f, 8.0f }, 1.0f));
+    }
     return layout;
 }
 
-void SpectralPhaserAudioProcessor::prepareToPlay(double sampleRate, int) { dsp.prepare(sampleRate); }
-void SpectralPhaserAudioProcessor::releaseResources() { dsp.reset(); }
-void SpectralPhaserAudioProcessor::reset() { dsp.reset(); }
+void SpectralPhaserAudioProcessor::prepareToPlay(double sampleRate, int)
+{
+    dsp.prepare(sampleRate);
+    eqDsp.prepare(sampleRate);
+    spectrumSampleRate.store(sampleRate, std::memory_order_relaxed);
+}
+void SpectralPhaserAudioProcessor::releaseResources() { dsp.reset(); eqDsp.reset(); }
+void SpectralPhaserAudioProcessor::reset() { dsp.reset(); eqDsp.reset(); }
 
 bool SpectralPhaserAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
@@ -85,7 +113,28 @@ void SpectralPhaserAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
             if (const auto position = playHead->getPosition())
                 if (const auto bpm = position->getBpm())
                     values.bpm = *bpm;
+    ParametricEQ::Parameters eqParameters;
+    eqParameters.enabled = eqEnabledValue->load(std::memory_order_relaxed) >= 0.5f;
+    for (std::size_t band = 0; band < eqValues.size(); ++band)
+        eqParameters.bands[band] = {
+            eqValues[band][0]->load(std::memory_order_relaxed),
+            eqValues[band][1]->load(std::memory_order_relaxed),
+            eqValues[band][2]->load(std::memory_order_relaxed)
+        };
+    eqDsp.process(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples(), eqParameters);
     dsp.process(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples(), values);
+    if (spectrumEnabled.load(std::memory_order_relaxed))
+    {
+        const auto& frequencies = dsp.getBandFrequencies();
+        const auto& modulation = dsp.getAllPassModulation();
+        for (std::size_t channel = 0; channel < frequencies.size(); ++channel)
+        {
+            liveLfo[channel].store(modulation[channel], std::memory_order_relaxed);
+            for (std::size_t band = 0; band < frequencies[channel].size(); ++band)
+                liveBandFrequencies[channel][band].store(frequencies[channel][band], std::memory_order_relaxed);
+        }
+        spectrumFifo.push(buffer.getReadPointer(0), buffer.getReadPointer(1), buffer.getNumSamples());
+    }
 }
 
 juce::AudioProcessorEditor* SpectralPhaserAudioProcessor::createEditor()
@@ -115,7 +164,25 @@ void SpectralPhaserAudioProcessor::setStateInformation(const void* data, int siz
 {
     if (const auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(parameters.state.getType()))
-            parameters.replaceState(juce::ValueTree::fromXml(*xml));
+        {
+            auto state = juce::ValueTree::fromXml(*xml);
+            const auto ensureDefault = [this, &state](const juce::String& id)
+            {
+                if (!state.getChildWithProperty("id", id).isValid())
+                {
+                    const auto* parameter = parameters.getParameter(id);
+                    juce::ValueTree child("PARAM");
+                    child.setProperty("id", id, nullptr);
+                    child.setProperty("value", parameter->convertFrom0to1(parameter->getDefaultValue()), nullptr);
+                    state.appendChild(child, nullptr);
+                }
+            };
+            ensureDefault(SpectralPhaserParameters::eqEnabled);
+            for (std::size_t band = 0; band < ParametricEQ::bandCount; ++band)
+                for (const auto* field : { "Frequency", "Gain", "Q" })
+                    ensureDefault(SpectralPhaserParameters::eqId(band, field));
+            parameters.replaceState(state);
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

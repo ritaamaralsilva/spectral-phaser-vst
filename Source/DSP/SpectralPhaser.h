@@ -28,6 +28,8 @@ public:
     void prepare(double newSampleRate);
     void reset();
     void process(float* left, float* right, int numSamples, const Parameters& parameters);
+    const std::array<std::array<float, 3>, 2>& getBandFrequencies() const { return bandFrequencies; }
+    const std::array<float, 2>& getAllPassModulation() const { return allPassModulation; }
 
 private:
     struct Coefficients
@@ -70,6 +72,8 @@ private:
     static double snapRateToTempo(double rate, double bpm);
 
     std::array<Channel, 2> channels;
+    std::array<std::array<float, 3>, 2> bandFrequencies {};
+    std::array<float, 2> allPassModulation {};
     std::array<double, 4> phases {};
     Parameters controls;
     double sampleRate = 44100.0;
