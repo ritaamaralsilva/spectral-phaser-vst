@@ -242,6 +242,283 @@ bool parametricEQTests()
     return passed;
 }
 
+bool outputLimiterTests()
+{
+    bool passed = true;
+    for (const auto sampleRate : { 44100.0, 48000.0, 96000.0 })
+    {
+        OutputLimiter limiter;
+        limiter.prepare(sampleRate);
+        std::array<float, 4> left { 0.1f, 0.5f, -0.75f, 0.0f };
+        std::array<float, 4> right { -0.2f, 0.3f, 0.0f, 0.1f };
+        const auto dryLeft = left;
+        const auto dryRight = right;
+        limiter.process(left.data(), right.data(), 4);
+        passed &= check(left == dryLeft && right == dryRight, "limiter leaves quiet audio unchanged");
+
+        left = { 2.0f, 0.4f, -3.0f, 0.1f };
+        right = { 0.5f, 0.2f, 1.5f, 0.05f };
+        limiter.process(left.data(), right.data(), 1);
+        passed &= check(left[0] <= OutputLimiter::ceiling
+                        && std::abs(right[0] / left[0] - 0.25f) < 1.0e-6f,
+                        "limiter catches a transient and links stereo gain");
+        limiter.process(left.data() + 1, right.data() + 1, 3);
+        passed &= check(std::abs(left[2]) <= OutputLimiter::ceiling
+                        && std::abs(right[2] / left[2] + 0.5f) < 1.0e-6f,
+                        "limiter catches peaks across blocks without shifting the stereo image");
+        const auto reduced = left[3];
+        std::vector<float> recoveryLeft(static_cast<std::size_t>(sampleRate * 0.5), 0.1f);
+        std::vector<float> recoveryRight(recoveryLeft.size(), 0.05f);
+        limiter.process(recoveryLeft.data(), recoveryRight.data(), static_cast<int>(recoveryLeft.size()));
+        passed &= check(recoveryLeft.back() > reduced && recoveryLeft.back() > 0.099f,
+                        "limiter releases smoothly toward unity gain");
+        limiter.reset();
+        left = { 0.1f, std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f };
+        right = { 0.05f, std::numeric_limits<float>::infinity(), 0.0f, 0.0f };
+        limiter.process(left.data(), right.data(), 4);
+        passed &= check(std::abs(left[0] - 0.1f) < 1.0e-7f && std::abs(right[0] - 0.05f) < 1.0e-7f
+                        && left[1] == 0.0f && right[1] == 0.0f,
+                        "limiter reset restores unity and contains non-finite samples");
+    }
+
+    SpectralPhaserAudioProcessor processor;
+    processor.prepareToPlay(48000.0, 127);
+    for (const auto* id : { "mix", "output", "feedback", "resonance", "low", "high1", "high2" })
+        processor.parameters.getParameter(id)->setValueNotifyingHost(1.0f);
+    juce::AudioBuffer<float> audio(2, 127);
+    juce::MidiBuffer midi;
+    auto peak = 0.0f;
+    for (int block = 0; block < 200; ++block)
+    {
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+        {
+            const auto t = static_cast<double>(block * audio.getNumSamples() + i);
+            audio.setSample(0, i, static_cast<float>(2.0 * std::sin(t * 0.08)));
+            audio.setSample(1, i, static_cast<float>(1.5 * std::cos(t * 0.12)));
+        }
+        processor.processBlock(audio, midi);
+        for (int channel = 0; channel < 2; ++channel)
+            for (int i = 0; i < audio.getNumSamples(); ++i)
+            {
+                const auto sample = audio.getSample(channel, i);
+                passed &= check(std::isfinite(sample) && std::abs(sample) <= OutputLimiter::ceiling,
+                                "plugin output remains below the limiter ceiling");
+                peak = std::max(peak, std::abs(sample));
+            }
+    }
+    passed &= check(peak > 0.85f, "limiter integration test exercises high output levels");
+    return passed;
+}
+
+bool hm2Tests()
+{
+    bool passed = true;
+    HM2Drive drive;
+    drive.prepare(48000.0);
+    HM2Drive::Parameters parameters;
+    std::array<float, 256> left {}, right {};
+    for (std::size_t i = 0; i < left.size(); ++i)
+        left[i] = right[i] = static_cast<float>(0.2 * std::sin(static_cast<double>(i) * 0.04));
+    const auto original = left;
+    drive.process(left.data(), right.data(), 256, parameters);
+    passed &= check(left == original && right == original, "disabled HM-2 is an exact bypass");
+
+    const auto measure = [](double frequency, double amount, double low, double high)
+    {
+        HM2Drive stage;
+        stage.prepare(48000.0);
+        HM2Drive::Parameters p { true, amount, low, high };
+        std::array<float, 256> signal {}, silent {};
+        double energy = 0.0, difference = 0.0, silentPeak = 0.0;
+        for (int block = 0; block < 200; ++block)
+        {
+            for (std::size_t i = 0; i < signal.size(); ++i)
+            {
+                const auto n = static_cast<double>(block * 256) + static_cast<double>(i);
+                signal[i] = static_cast<float>(0.1 * std::sin(2.0 * 3.14159265358979323846 * frequency * n / 48000.0));
+                silent[i] = 0.0f;
+            }
+            stage.process(signal.data(), silent.data(), 256, p);
+            if (block >= 100)
+                for (std::size_t i = 0; i < signal.size(); ++i)
+                {
+                    energy += signal[i] * signal[i];
+                    difference += std::abs(signal[i]);
+                    silentPeak = std::max(silentPeak, std::abs(static_cast<double>(silent[i])));
+                }
+        }
+        return std::array<double, 3> { energy, difference, silentPeak };
+    };
+    const auto clean = measure(440.0, 0.0, 0.5, 0.5);
+    const auto driven = measure(440.0, 1.0, 0.5, 0.5);
+    passed &= check(driven[0] > clean[0] * 2.0, "HM-2 drive changes the audio");
+    passed &= check(driven[2] == 0.0, "HM-2 does not crossfeed channels");
+    passed &= check(measure(87.0, 0.0, 1.0, 0.5)[0] > measure(87.0, 0.0, 0.0, 0.5)[0] * 10.0,
+                    "HM-2 low control boosts and cuts low frequencies");
+    passed &= check(measure(1100.0, 0.0, 0.5, 1.0)[0] > measure(1100.0, 0.0, 0.5, 0.0)[0] * 10.0,
+                    "HM-2 high control boosts and cuts midrange frequencies");
+    const auto harmonicRatio = [](double amount)
+    {
+        HM2Drive stage;
+        stage.prepare(48000.0);
+        HM2Drive::Parameters p { true, amount, 0.5, 0.5 };
+        std::array<float, 240> signal {};
+        double fundamentalSin = 0.0, fundamentalCos = 0.0, thirdSin = 0.0, thirdCos = 0.0, mean = 0.0;
+        constexpr double omega = 2.0 * 3.14159265358979323846 * 1000.0 / 48000.0;
+        for (int block = 0; block < 200; ++block)
+        {
+            for (std::size_t i = 0; i < signal.size(); ++i)
+                signal[i] = static_cast<float>(0.1 * std::sin(omega * (block * 240.0 + static_cast<double>(i))));
+            stage.process(signal.data(), nullptr, 240, p);
+            if (block >= 100)
+                for (std::size_t i = 0; i < signal.size(); ++i)
+                {
+                    const auto phase = omega * (block * 240.0 + static_cast<double>(i));
+                    const auto value = static_cast<double>(signal[i]);
+                    fundamentalSin += value * std::sin(phase);
+                    fundamentalCos += value * std::cos(phase);
+                    thirdSin += value * std::sin(3.0 * phase);
+                    thirdCos += value * std::cos(3.0 * phase);
+                    mean += value;
+                }
+        }
+        return std::array<double, 2> {
+            std::hypot(thirdSin, thirdCos) / std::hypot(fundamentalSin, fundamentalCos),
+            mean / 24000.0
+        };
+    };
+    const auto lowDriveHarmonics = harmonicRatio(0.0);
+    const auto highDriveHarmonics = harmonicRatio(1.0);
+    passed &= check(highDriveHarmonics[0] > lowDriveHarmonics[0] + 0.02,
+                    "higher drive increases harmonic distortion");
+    passed &= check(std::abs(highDriveHarmonics[1]) < 0.001,
+                    "HM-2 DC blocker removes saturation offset");
+
+    for (const auto sampleRate : { 44100.0, 48000.0, 96000.0 })
+    {
+        drive.prepare(sampleRate);
+        parameters = { true, 1.0, 1.0, 1.0 };
+        for (int block = 0; block < 200; ++block)
+        {
+            for (std::size_t i = 0; i < left.size(); ++i)
+            {
+                const auto n = static_cast<double>(block * 256) + static_cast<double>(i);
+                left[i] = static_cast<float>(3.0 * std::sin(n * 0.2));
+                right[i] = 0.0f;
+            }
+            if (block == 100) parameters = { true, 0.0, 0.0, 0.0 };
+            drive.process(left.data(), right.data(), 256, parameters);
+            for (std::size_t i = 0; i < left.size(); ++i)
+                passed &= check(std::isfinite(left[i]) && std::abs(left[i]) < 10.0f && right[i] == 0.0f,
+                                "HM-2 stays finite and stereo-independent at extreme settings");
+        }
+    }
+    drive.prepare(48000.0);
+    drive.reset();
+    left.fill(0.2f);
+    parameters.enabled = true;
+    float previous = 0.2f;
+    float maxStep = 0.0f;
+    for (int block = 0; block < 30; ++block)
+    {
+        left.fill(0.2f);
+        if (block == 15) parameters.enabled = false;
+        drive.process(left.data(), nullptr, 256, parameters);
+        for (const auto sample : left)
+        {
+            maxStep = std::max(maxStep, std::abs(sample - previous));
+            previous = sample;
+        }
+    }
+    passed &= check(maxStep < 0.005f, "HM-2 bypass transitions are smooth for steady input");
+    left = original;
+    right = original;
+    drive.process(left.data(), right.data(), 256, parameters);
+    passed &= check(left == original && right == original, "HM-2 returns to exact bypass after fade-out");
+
+    SpectralPhaserAudioProcessor processor;
+    for (const auto* id : { "hm2Enabled", "hm2Drive", "hm2Low", "hm2High" })
+    {
+        const auto* parameter = processor.parameters.getParameter(id);
+        passed &= check(parameter != nullptr && parameter->isAutomatable(), "HM-2 parameters are automatable");
+    }
+    auto oldState = processor.parameters.copyState();
+    for (int i = oldState.getNumChildren(); --i >= 0;)
+        if (oldState.getChild(i).getProperty("id").toString().startsWith("hm2"))
+            oldState.removeChild(i, nullptr);
+    juce::MemoryBlock oldData;
+    if (const auto xml = oldState.createXml()) juce::AudioProcessor::copyXmlToBinary(*xml, oldData);
+    auto* enabled = processor.parameters.getParameter("hm2Enabled");
+    auto* amount = processor.parameters.getParameter("hm2Drive");
+    auto* low = processor.parameters.getParameter("hm2Low");
+    auto* high = processor.parameters.getParameter("hm2High");
+    if (enabled == nullptr || amount == nullptr || low == nullptr || high == nullptr) return false;
+    passed &= check(enabled->getValue() < 0.5f && std::abs(amount->getValue() - 0.65f) < 1.0e-5f,
+                    "HM-2 is disabled by default");
+    enabled->setValueNotifyingHost(1.0f);
+    amount->setValueNotifyingHost(0.9f);
+    low->setValueNotifyingHost(0.3f);
+    high->setValueNotifyingHost(0.8f);
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+    processor.setStateInformation(oldData.getData(), static_cast<int>(oldData.getSize()));
+    passed &= check(enabled->getValue() < 0.5f && std::abs(amount->getValue() - 0.65f) < 1.0e-5f
+                    && std::abs(low->getValue() - 0.5f) < 1.0e-5f && std::abs(high->getValue() - 0.5f) < 1.0e-5f,
+                    "old state restores bypass and HM-2 defaults");
+    processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    passed &= check(enabled->getValue() > 0.5f && std::abs(amount->getValue() - 0.9f) < 1.0e-5f
+                    && std::abs(low->getValue() - 0.3f) < 1.0e-5f && std::abs(high->getValue() - 0.8f) < 1.0e-5f,
+                    "HM-2 state is restored");
+
+    processor.parameters.getParameter("eqEnabled")->setValueNotifyingHost(1.0f);
+    auto* eqGain = processor.parameters.getParameter("eq5Gain");
+    eqGain->setValueNotifyingHost(eqGain->convertTo0to1(9.0f));
+    processor.prepareToPlay(48000.0, 256);
+    HM2Drive referenceDrive;
+    ParametricEQ referenceEq;
+    SpectralPhaserDSP referencePhaser;
+    OutputLimiter referenceLimiter;
+    referenceDrive.prepare(48000.0);
+    referenceEq.prepare(48000.0);
+    referencePhaser.prepare(48000.0);
+    referenceLimiter.prepare(48000.0);
+    HM2Drive::Parameters driveParameters { true, amount->getValue(), low->getValue(), high->getValue() };
+    ParametricEQ::Parameters eqParameters;
+    eqParameters.enabled = true;
+    for (std::size_t band = 0; band < eqParameters.bands.size(); ++band)
+        eqParameters.bands[band] = {
+            processor.parameters.getRawParameterValue(SpectralPhaserParameters::eqId(band, "Frequency"))->load(),
+            processor.parameters.getRawParameterValue(SpectralPhaserParameters::eqId(band, "Gain"))->load(),
+            processor.parameters.getRawParameterValue(SpectralPhaserParameters::eqId(band, "Q"))->load()
+        };
+    SpectralPhaserDSP::Parameters phaserParameters;
+    for (std::size_t i = 0; i < phaserParameters.values.size(); ++i)
+        phaserParameters.values[i] = processor.parameters.getRawParameterValue(SpectralPhaserParameters::floats[i].id)->load();
+    juce::AudioBuffer<float> buffer(2, 256);
+    juce::MidiBuffer midi;
+    for (int block = 0; block < 60; ++block)
+    {
+        for (std::size_t i = 0; i < left.size(); ++i)
+        {
+            const auto n = static_cast<double>(block * 256) + static_cast<double>(i);
+            left[i] = static_cast<float>(0.12 * std::sin(n * 0.11));
+            right[i] = static_cast<float>(0.07 * std::cos(n * 0.06));
+            buffer.setSample(0, static_cast<int>(i), left[i]);
+            buffer.setSample(1, static_cast<int>(i), right[i]);
+        }
+        processor.processBlock(buffer, midi);
+        referenceDrive.process(left.data(), right.data(), 256, driveParameters);
+        referenceEq.process(left.data(), right.data(), 256, eqParameters);
+        referencePhaser.process(left.data(), right.data(), 256, phaserParameters);
+        referenceLimiter.process(left.data(), right.data(), 256);
+        for (std::size_t i = 0; i < left.size(); ++i)
+            passed &= check(std::abs(buffer.getSample(0, static_cast<int>(i)) - left[i]) < 1.0e-6f
+                            && std::abs(buffer.getSample(1, static_cast<int>(i)) - right[i]) < 1.0e-6f,
+                            "HM-2 runs before the existing pre-EQ and phaser");
+    }
+    return passed;
+}
+
 class TestPlayHead final : public juce::AudioPlayHead
 {
 public:
@@ -286,6 +563,8 @@ bool integrationTests()
 
         SpectralPhaserDSP reference;
         reference.prepare(44100.0);
+        OutputLimiter referenceLimiter;
+        referenceLimiter.prepare(44100.0);
         SpectralPhaserDSP::Parameters p;
         for (std::size_t i = 0; i < p.values.size(); ++i)
             p.values[i] = processor.parameters.getRawParameterValue(SpectralPhaserParameters::floats[i].id)->load();
@@ -313,6 +592,7 @@ bool integrationTests()
             }
             processor.processBlock(buffer, midi);
             reference.process(left.data(), right.data(), 73, p);
+            referenceLimiter.process(left.data(), right.data(), 73);
             for (int i = 0; i < buffer.getNumSamples(); ++i)
                 passed &= check(std::abs(buffer.getSample(0, i) - left[static_cast<std::size_t>(i)]) < 1.0e-6f
                                 && std::abs(buffer.getSample(1, i) - right[static_cast<std::size_t>(i)]) < 1.0e-6f,
@@ -366,11 +646,16 @@ bool interfaceTests()
         juce::TextButton* phaserView = nullptr;
         juce::TextButton* eqView = nullptr;
         juce::ToggleButton* eqEnabled = nullptr;
+        juce::ToggleButton* hm2Enabled = nullptr;
+        juce::Slider* hm2Drive = nullptr;
         Spectrogram* spectrogram = nullptr;
         for (auto* child : editor->getChildren())
         {
             if (auto* slider = dynamic_cast<juce::Slider*>(child))
+            {
                 if (slider->getName() == "Rate") rateSlider = slider;
+                if (slider->getName() == "HM-2 Drive") hm2Drive = slider;
+            }
             if (auto* button = dynamic_cast<juce::TextButton*>(child))
             {
                 advancedButton = button;
@@ -378,7 +663,10 @@ bool interfaceTests()
                 if (button->getButtonText() == "8-BAND EQ") eqView = button;
             }
             if (auto* button = dynamic_cast<juce::ToggleButton*>(child))
+            {
                 if (button->getButtonText() == "EQ ON") eqEnabled = button;
+                if (button->getButtonText() == "HM-2 DRIVE") hm2Enabled = button;
+            }
             if (auto* display = dynamic_cast<EQDisplay*>(child))
                 eq = display;
             if (auto* display = dynamic_cast<ParametricEQDisplay*>(child))
@@ -388,9 +676,19 @@ bool interfaceTests()
         }
         passed &= check(rateSlider != nullptr && advancedButton != nullptr && eq != nullptr
                         && spectrogram != nullptr && parametricEq != nullptr && phaserView != nullptr
-                        && eqView != nullptr && eqEnabled != nullptr, "interface controls exist");
+                        && eqView != nullptr && eqEnabled != nullptr && hm2Enabled != nullptr && hm2Drive != nullptr,
+                        "interface controls exist");
         if (rateSlider == nullptr || advancedButton == nullptr || eq == nullptr || spectrogram == nullptr
-            || parametricEq == nullptr || phaserView == nullptr || eqView == nullptr || eqEnabled == nullptr) return false;
+            || parametricEq == nullptr || phaserView == nullptr || eqView == nullptr || eqEnabled == nullptr
+            || hm2Enabled == nullptr || hm2Drive == nullptr) return false;
+        passed &= check(hm2Enabled->isVisible() && editor->getLocalBounds().contains(hm2Enabled->getBounds())
+                        && editor->getLocalBounds().contains(hm2Drive->getBounds()), "HM-2 controls fit the editor");
+        hm2Drive->setValue(0.8, juce::sendNotificationSync);
+        hm2Enabled->setToggleState(true, juce::sendNotificationSync);
+        passed &= check(processor.parameters.getRawParameterValue("hm2Enabled")->load() > 0.5f
+                        && std::abs(processor.parameters.getRawParameterValue("hm2Drive")->load() - 0.8f) < 1.0e-5f,
+                        "HM-2 controls update host parameters");
+        hm2Enabled->setToggleState(false, juce::sendNotificationSync);
         phaserView->onClick();
         passed &= check(eq->isVisible() && !parametricEq->isVisible(), "phaser view can be selected");
         eqView->onClick();
@@ -521,6 +819,8 @@ int main()
     passed &= referenceTests();
     passed &= robustnessTests();
     passed &= parametricEQTests();
+    passed &= outputLimiterTests();
+    passed &= hm2Tests();
     passed &= integrationTests();
     passed &= interfaceTests();
 
