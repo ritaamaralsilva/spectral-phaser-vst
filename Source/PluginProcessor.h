@@ -2,6 +2,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "DSP/SpectralPhaser.h"
+
 #include <array>
 
 namespace SpectralPhaserParameters
@@ -49,6 +51,7 @@ public:
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void reset() override;
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override;
 
@@ -71,6 +74,10 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    SpectralPhaserDSP dsp;
+    std::array<std::atomic<float>*, SpectralPhaserDSP::parameterCount> parameterValues {};
+    std::atomic<float>* shapeValue = nullptr;
+    std::atomic<float>* syncValue = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectralPhaserAudioProcessor)
 };

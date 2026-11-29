@@ -33,6 +33,8 @@ target_sources(SpectralPhaser PRIVATE
     Source/PluginProcessor.h
     Source/PluginEditor.cpp
     Source/PluginEditor.h
+    Source/DSP/SpectralPhaser.cpp
+    Source/DSP/SpectralPhaser.h
 )
 
 target_compile_definitions(SpectralPhaser PUBLIC

@@ -46,7 +46,7 @@ void SpectralPhaserAudioProcessorEditor::paint(juce::Graphics& graphics)
     graphics.drawText("SpectralPhaser", 24, 16, getWidth() - 48, 36, juce::Justification::centredLeft);
     graphics.setColour(juce::Colour(0xff8894a8));
     graphics.setFont(13.0f);
-    graphics.drawText("PASSTHROUGH  /  DSP COMING SOON", 26, 50, getWidth() - 52, 20,
+    graphics.drawText("STEREO SPECTRAL PHASER", 26, 50, getWidth() - 52, 20,
                       juce::Justification::centredLeft);
 }
 
