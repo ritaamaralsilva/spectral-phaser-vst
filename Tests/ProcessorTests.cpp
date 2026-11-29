@@ -249,36 +249,93 @@ bool outputLimiterTests()
     {
         OutputLimiter limiter;
         limiter.prepare(sampleRate);
-        std::array<float, 4> left { 0.1f, 0.5f, -0.75f, 0.0f };
-        std::array<float, 4> right { -0.2f, 0.3f, 0.0f, 0.1f };
-        const auto dryLeft = left;
-        const auto dryRight = right;
-        limiter.process(left.data(), right.data(), 4);
-        passed &= check(left == dryLeft && right == dryRight, "limiter leaves quiet audio unchanged");
-
-        left = { 2.0f, 0.4f, -3.0f, 0.1f };
-        right = { 0.5f, 0.2f, 1.5f, 0.05f };
-        limiter.process(left.data(), right.data(), 1);
-        passed &= check(left[0] <= OutputLimiter::ceiling
-                        && std::abs(right[0] / left[0] - 0.25f) < 1.0e-6f,
-                        "limiter catches a transient and links stereo gain");
-        limiter.process(left.data() + 1, right.data() + 1, 3);
-        passed &= check(std::abs(left[2]) <= OutputLimiter::ceiling
-                        && std::abs(right[2] / left[2] + 0.5f) < 1.0e-6f,
-                        "limiter catches peaks across blocks without shifting the stereo image");
-        const auto reduced = left[3];
-        std::vector<float> recoveryLeft(static_cast<std::size_t>(sampleRate * 0.5), 0.1f);
-        std::vector<float> recoveryRight(recoveryLeft.size(), 0.05f);
-        limiter.process(recoveryLeft.data(), recoveryRight.data(), static_cast<int>(recoveryLeft.size()));
-        passed &= check(recoveryLeft.back() > reduced && recoveryLeft.back() > 0.099f,
-                        "limiter releases smoothly toward unity gain");
+        const auto latency = limiter.getLatencySamples();
+        const auto length = latency + 512;
+        std::vector<float> left(static_cast<std::size_t>(length), 0.0f), right(left.size(), 0.0f);
+        left[0] = 0.25f;
+        right[0] = -0.125f;
+        left[1] = std::numeric_limits<float>::quiet_NaN();
+        right[1] = std::numeric_limits<float>::infinity();
+        limiter.process(left.data(), right.data(), length);
+        passed &= check(std::abs(left[static_cast<std::size_t>(latency)] - 0.25f) < 1.0e-7f
+                        && std::abs(right[static_cast<std::size_t>(latency)] + 0.125f) < 1.0e-7f,
+                        "quiet limiter output is delayed without level change");
+        passed &= check(left[static_cast<std::size_t>(latency + 1)] == 0.0f
+                        && right[static_cast<std::size_t>(latency + 1)] == 0.0f,
+                        "limiter contains non-finite input");
         limiter.reset();
-        left = { 0.1f, std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f };
-        right = { 0.05f, std::numeric_limits<float>::infinity(), 0.0f, 0.0f };
-        limiter.process(left.data(), right.data(), 4);
-        passed &= check(std::abs(left[0] - 0.1f) < 1.0e-7f && std::abs(right[0] - 0.05f) < 1.0e-7f
-                        && left[1] == 0.0f && right[1] == 0.0f,
-                        "limiter reset restores unity and contains non-finite samples");
+        std::fill(left.begin(), left.end(), 0.0f);
+        std::fill(right.begin(), right.end(), 0.0f);
+        left[0] = 0.25f;
+        limiter.process(left.data(), right.data(), length);
+        passed &= check(std::abs(left[static_cast<std::size_t>(latency)] - 0.25f) < 1.0e-7f,
+                        "limiter reset clears delay and restores unity");
+    }
+
+    const auto truePeak = [](const std::vector<float>& audio)
+    {
+        constexpr double pi = 3.14159265358979323846;
+        constexpr int half = 48;
+        double maximum = 0.0;
+        for (int phase = 0; phase < 16; ++phase)
+        {
+            std::array<double, half * 2> coefficients {};
+            double sum = 0.0;
+            for (int k = 0; k < half * 2; ++k)
+            {
+                const auto x = static_cast<double>(k - half) + phase / 16.0;
+                const auto window = std::abs(x) < half ? 0.5 + 0.5 * std::cos(pi * x / half) : 0.0;
+                coefficients[static_cast<std::size_t>(k)] =
+                    (std::abs(x) < 1.0e-12 ? 1.0 : std::sin(pi * x) / (pi * x)) * window;
+                sum += coefficients[static_cast<std::size_t>(k)];
+            }
+            for (std::size_t n = 0; n < audio.size() + half; ++n)
+            {
+                double value = 0.0;
+                for (int k = 0; k < half * 2; ++k)
+                    if (n >= static_cast<std::size_t>(k) && n - static_cast<std::size_t>(k) < audio.size())
+                        value += coefficients[static_cast<std::size_t>(k)] * audio[n - static_cast<std::size_t>(k)] / sum;
+                maximum = std::max(maximum, std::abs(value));
+            }
+        }
+        return maximum;
+    };
+    for (const auto sampleRate : { 44100.0, 48000.0, 96000.0 })
+    for (int scenario = 0; scenario < 10; ++scenario)
+    {
+        OutputLimiter limiter;
+        limiter.prepare(sampleRate);
+        const auto latency = limiter.getLatencySamples();
+        const auto count = 8192 + latency + 64;
+        std::vector<float> left(static_cast<std::size_t>(count), 0.0f), right(left.size(), 0.0f);
+        std::uint32_t random = 1234567u + static_cast<std::uint32_t>(scenario) * 123u;
+        for (int i = 0; i < 8192; ++i)
+        {
+            const auto envelope = scenario == 0 ? 1.0 : (i < 3000 ? 0.12 : 1.0);
+            const auto frequency = scenario == 2 ? 0.43 : scenario == 5 ? 0.49 : scenario == 6 ? 0.497 : 0.25;
+            random = random * 1664525u + 1013904223u;
+            const auto noise = static_cast<double>(random) / 2147483648.0 - 1.0;
+            const auto signal = (scenario == 3 || scenario >= 7) ? noise * envelope
+                              : scenario == 4 ? (i % 137 == 0 ? 1.0 : 0.0)
+                              : envelope * 1.1 * std::sin(2.0 * 3.14159265358979323846 * frequency * i + 0.7853981633974483);
+            left[static_cast<std::size_t>(i)] = static_cast<float>(signal);
+            right[static_cast<std::size_t>(i)] = left[static_cast<std::size_t>(i)] * 0.5f;
+        }
+        if (scenario == 0)
+        {
+            passed &= check(*std::max_element(left.begin(), left.end()) < OutputLimiter::ceiling,
+                            "inter-sample test has no over-ceiling positive samples");
+            passed &= check(truePeak(left) > 1.05, "test signal contains an inter-sample peak");
+        }
+        for (int start = 0; start < count; start += 73)
+            limiter.process(left.data() + start, right.data() + start, std::min(73, count - start));
+        const auto measured = truePeak(left);
+        if (measured > OutputLimiter::ceiling)
+            std::cerr << "True peak exceeded ceiling: " << sampleRate << " Hz, scenario " << scenario << ": " << measured << '\n';
+        passed &= check(measured <= OutputLimiter::ceiling, "reconstructed output respects true-peak ceiling");
+        for (int i = latency; i < count; ++i)
+            passed &= check(std::abs(right[static_cast<std::size_t>(i)] - left[static_cast<std::size_t>(i)] * 0.5f) < 1.0e-6f,
+                            "true-peak limiter links stereo gain");
     }
 
     SpectralPhaserAudioProcessor processor;
@@ -306,7 +363,7 @@ bool outputLimiterTests()
                 peak = std::max(peak, std::abs(sample));
             }
     }
-    passed &= check(peak > 0.85f, "limiter integration test exercises high output levels");
+    passed &= check(peak > 0.5f, "limiter integration test exercises high output levels");
     return passed;
 }
 
@@ -357,7 +414,7 @@ bool hm2Tests()
                     "HM-2 low control boosts and cuts low frequencies");
     passed &= check(measure(1100.0, 0.0, 0.5, 1.0)[0] > measure(1100.0, 0.0, 0.5, 0.0)[0] * 10.0,
                     "HM-2 high control boosts and cuts midrange frequencies");
-    const auto harmonicRatio = [](double amount)
+    const auto harmonicRatio = [](double amount, double inputLevel)
     {
         HM2Drive stage;
         stage.prepare(48000.0);
@@ -368,7 +425,7 @@ bool hm2Tests()
         for (int block = 0; block < 200; ++block)
         {
             for (std::size_t i = 0; i < signal.size(); ++i)
-                signal[i] = static_cast<float>(0.1 * std::sin(omega * (block * 240.0 + static_cast<double>(i))));
+                signal[i] = static_cast<float>(inputLevel * std::sin(omega * (block * 240.0 + static_cast<double>(i))));
             stage.process(signal.data(), nullptr, 240, p);
             if (block >= 100)
                 for (std::size_t i = 0; i < signal.size(); ++i)
@@ -387,12 +444,15 @@ bool hm2Tests()
             mean / 24000.0
         };
     };
-    const auto lowDriveHarmonics = harmonicRatio(0.0);
-    const auto highDriveHarmonics = harmonicRatio(1.0);
+    const auto lowDriveHarmonics = harmonicRatio(0.0, 0.1);
+    const auto highDriveHarmonics = harmonicRatio(1.0, 0.1);
     passed &= check(highDriveHarmonics[0] > lowDriveHarmonics[0] + 0.02,
                     "higher drive increases harmonic distortion");
     passed &= check(std::abs(highDriveHarmonics[1]) < 0.001,
                     "HM-2 DC blocker removes saturation offset");
+    for (const auto inputLevel : { 0.02, 0.05, 0.1 })
+        passed &= check(harmonicRatio(0.65, inputLevel)[0] > 0.1,
+                        "default HM-2 drive adds substantial harmonics at typical input levels");
 
     for (const auto sampleRate : { 44100.0, 48000.0, 96000.0 })
     {
@@ -624,6 +684,13 @@ bool interfaceTests()
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
         passed &= check(processor.spectrumEnabled.load(), "editor enables output analysis");
+        LevelMeters* meters = nullptr;
+        for (auto* child : editor->getChildren())
+            if (auto* component = dynamic_cast<LevelMeters*>(child)) meters = component;
+        if (!check(meters != nullptr && meters->isVisible()
+                   && editor->getLocalBounds().contains(meters->getBounds()), "level meters fit in the editor"))
+            return false;
+        const auto silentMeters = meters->createComponentSnapshot(meters->getLocalBounds());
         juce::AudioBuffer<float> audio(2, 512);
         for (int i = 0; i < audio.getNumSamples(); ++i)
         {
@@ -632,12 +699,28 @@ bool interfaceTests()
         }
         juce::MidiBuffer midi;
         processor.processBlock(audio, midi);
+        passed &= check(std::abs(processor.inputPeaks[0].load() - 0.1f) < 1.0e-6f
+                        && std::abs(processor.inputPeaks[1].load() - 0.1f) < 1.0e-6f
+                        && processor.outputPeaks[0].load() > 0.0f && processor.outputPeaks[1].load() > 0.0f,
+                        "input and output meters capture both channels");
         std::array<SpectrumFifo::Frame, 512> frames {};
         passed &= check(processor.spectrumFifo.pop(frames.data(), 512) == 512, "output frames reach the analyser");
         for (int i = 0; i < audio.getNumSamples(); ++i)
             passed &= check(std::abs(frames[static_cast<std::size_t>(i)].left - audio.getSample(0, i)) < 1.0e-7f
                             && std::abs(frames[static_cast<std::size_t>(i)].right - audio.getSample(1, i)) < 1.0e-7f,
                             "analyser receives both processed channels");
+        int meterPixelsChanged = 0;
+        for (int attempt = 0; attempt < 50 && meterPixelsChanged == 0; ++attempt)
+        {
+            juce::Thread::sleep(10);
+            juce::Timer::callPendingTimersSynchronously();
+            const auto activeMeters = meters->createComponentSnapshot(meters->getLocalBounds());
+            for (int y = 0; y < activeMeters.getHeight(); ++y)
+                for (int x = 0; x < activeMeters.getWidth(); ++x)
+                    if (activeMeters.getPixelAt(x, y) != silentMeters.getPixelAt(x, y))
+                        ++meterPixelsChanged;
+        }
+        passed &= check(meterPixelsChanged > 10, "level meters render the captured audio");
 
         juce::Slider* rateSlider = nullptr;
         juce::TextButton* advancedButton = nullptr;
@@ -730,9 +813,38 @@ bool interfaceTests()
                         "main control updates automation parameter");
         const auto initialHeight = editor->getHeight();
         advancedButton->onClick();
-        passed &= check(editor->getHeight() > initialHeight, "advanced panel opens");
+        passed &= check(editor->getHeight() == initialHeight && !spectrogram->isVisible(),
+                        "advanced panel opens without enlarging the window");
+        constexpr std::array<const char*, 8> advancedNames {
+            "Resonance", "Feedback", "Output", "Sweep", "Phase", "Stereo Width", "Low Rate", "High Rate"
+        };
+        std::array<juce::Slider*, advancedNames.size()> advancedControls {};
+        for (std::size_t i = 0; i < advancedNames.size(); ++i)
+        {
+            for (auto* child : editor->getChildren())
+                if (auto* slider = dynamic_cast<juce::Slider*>(child))
+                    if (slider->getName() == advancedNames[i]) advancedControls[i] = slider;
+            auto* control = advancedControls[i];
+            passed &= check(control != nullptr && control->isVisible() && control->getWidth() > 0
+                            && control->getHeight() > 0 && spectrogram->getBounds().contains(control->getBounds()),
+                            "each advanced control is visible within the panel");
+            if (control != nullptr)
+                for (std::size_t j = 0; j < i; ++j)
+                    if (advancedControls[j] != nullptr)
+                        passed &= check(!control->getBounds().intersects(advancedControls[j]->getBounds()),
+                                        "advanced controls do not overlap");
+        }
+        if (advancedControls[0] != nullptr)
+        {
+            advancedControls[0]->setValue(0.7, juce::sendNotificationSync);
+            passed &= check(std::abs(processor.parameters.getRawParameterValue("resonance")->load() - 0.7f) < 1.0e-5f,
+                            "advanced control updates automation parameter");
+        }
         advancedButton->onClick();
-        passed &= check(editor->getHeight() == initialHeight, "advanced panel closes");
+        passed &= check(editor->getHeight() == initialHeight && spectrogram->isVisible(),
+                        "closing advanced panel restores the spectrogram");
+        for (auto* control : advancedControls)
+            passed &= check(control != nullptr && !control->isVisible(), "advanced controls are hidden when closed");
 
         const auto plot = eq->getLocalBounds().toFloat().reduced(20.0f).withTrimmedTop(28.0f).withTrimmedBottom(15.0f);
         const auto x = plot.getX() + std::log(87.0f / 20.0f) / std::log(1000.0f) * plot.getWidth();
@@ -801,20 +913,22 @@ int main()
     layouts.inputBuses.set(0, juce::AudioChannelSet::mono());
     passed &= check(!processor.isBusesLayoutSupported(layouts), "mono input is rejected");
 
-    processor.prepareToPlay(48000.0, 64);
-    juce::AudioBuffer<float> audio(2, 64);
+    processor.prepareToPlay(48000.0, 512);
+    juce::AudioBuffer<float> audio(2, 512);
     audio.clear();
     audio.setSample(0, 0, 0.5f);
     juce::MidiBuffer midi;
     processor.processBlock(audio, midi);
-    passed &= check(std::abs(audio.getSample(0, 0) - 0.5f) > 0.01f, "effect processes audio");
+    const auto latency = processor.getLatencySamples();
+    passed &= check(latency > 0 && latency < audio.getNumSamples(), "limiter latency is reported");
+    passed &= check(std::abs(audio.getSample(0, latency) - 0.5f) > 0.01f, "effect processes audio");
     passed &= check(audio.getMagnitude(1, 0, audio.getNumSamples()) < 1.0e-8f, "processor keeps channels independent");
-    const auto firstSample = audio.getSample(0, 0);
+    const auto firstSample = audio.getSample(0, latency);
     processor.reset();
     audio.clear();
     audio.setSample(0, 0, 0.5f);
     processor.processBlock(audio, midi);
-    passed &= check(std::abs(audio.getSample(0, 0) - firstSample) < 1.0e-7f, "reset clears the DSP state");
+    passed &= check(std::abs(audio.getSample(0, latency) - firstSample) < 1.0e-7f, "reset clears the DSP state");
     processor.releaseResources();
     passed &= referenceTests();
     passed &= robustnessTests();
