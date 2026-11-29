@@ -15,6 +15,33 @@ VST3 is a cross-platform format; AU is an Apple format used by hosts such as
 Logic Pro. Format support does not by itself guarantee compatibility with every
 operating system or host. The current DSP build has not yet been tested in a DAW.
 
+## Interface
+
+The interface combines a pastel pink, surf green and sonic blue palette with
+subtle VHS-inspired scanlines and a luminous spectrogram.
+
+- **Rate**, **Depth** and **Mix** are the three main controls. Their arcs show
+  their position between minimum and maximum without displaying numbers.
+- Select **8-BAND EQ** for a separate, optional parametric pre-EQ. It starts
+  disabled: turn on **EQ ON** to hear it. Drag its eight points horizontally
+  for frequency and vertically for boost or cut (±12 dB). Use the mouse wheel
+  over a point to adjust its Q, or select a point and use the arrow keys for
+  finer frequency and gain adjustments. The curve shows the combined EQ
+  response, including when the EQ is off.
+- Select **PHASER** to edit the original **LOW**, **HIGH 1** and **HIGH 2**
+  bands by dragging their base frequency and intensity. The curve shows their
+  combined *base peaking EQ*, not the full live response. Small markers show
+  the LFO-modulated target frequencies for left and right channels.
+- The **LFO L/R** meter shows the actual all-pass LFO value for each channel
+  while audio is being processed (green for left, pink for right). Set Depth
+  and Sweep above zero to hear frequency modulation; Rate and Shape affect
+  its movement. This meter is not a transport-phase indicator.
+- The output spectrogram shows a scrolling FFT of the processed stereo signal,
+  with frequency left to right and the newest audio at the top. Colour intensity
+  represents energy from both channels; silence produces no bright trace.
+- **Shape** and **Sync** are always available. Open **Advanced** to access the
+  remaining controls without changing the existing automation parameters.
+
 ## Requirements
 
 - CMake 3.22 or later, Ninja and a C++17 compiler
@@ -99,7 +126,8 @@ database for IntelliSense.
 ## Architecture and behavior
 
 `PluginProcessor` defines the parameters, APVTS state and host integration;
-`Source/DSP/SpectralPhaser` contains the independent DSP engine; and
+`Source/DSP/SpectralPhaser` contains the independent phaser DSP engine;
+`Source/DSP/ParametricEQ` implements the optional pre-EQ; and
 `PluginEditor` contains the controls and attachments. Frequency and rate
 parameters use logarithmic scales. Shape defaults to SINE, and Sync is off.
 The host state is serialized as JUCE binary XML.
@@ -110,13 +138,16 @@ flowchart LR
     Editor["Plugin Editor"]
     State["APVTS<br/>Parameters &amp; State"]
     Processor["Plugin Processor"]
+    EQ["Optional 8-band pre-EQ"]
     DSP["SpectralPhaser DSP"]
 
     Host <-->|"Automation &amp; saved state"| State
     Editor <-->|"Attachments"| State
     State -->|"Parameter values"| Processor
     Host -->|"Stereo audio &amp; BPM"| Processor
-    Processor -->|"Audio, parameters &amp; tempo"| DSP
+    Processor -->|"Stereo audio &amp; EQ parameters"| EQ
+    EQ -->|"Pre-EQ audio"| DSP
+    Processor -->|"Phaser parameters &amp; tempo"| DSP
     DSP -->|"Processed audio"| Processor
     Processor -->|"Stereo output"| Host
 ```
@@ -126,7 +157,9 @@ feedback, driven by four LFOs with independent channel states. Controls are
 smoothed with a 20 ms time constant and coefficients with 12 ms; coefficient
 targets are updated every four samples. The equal-power mix passes through the
 DC blocker, output gain and soft clip even at Mix = 0, so that setting is not
-an exact bypass.
+an exact bypass. When enabled, the pre-EQ also affects the signal at Mix = 0.
+The pre-EQ is bypassed by default, including when an older session is loaded,
+so existing sessions retain their original sound.
 
 ### Signal path
 
@@ -136,8 +169,9 @@ frequencies, with phase offsets determined by the controls and stereo width.
 
 ```mermaid
 flowchart TB
-    Input["Channel input"] --> Sum(("＋"))
-    Input -->|"Dry"| Mix["Equal-power mix"]
+    Input["Channel input"] --> EQ["Optional 8-band pre-EQ"]
+    EQ --> Sum(("＋"))
+    EQ -->|"Dry"| Mix["Equal-power mix"]
     Sum --> Low["LOW peaking"]
     Low --> AP1["All-pass 1"]
     AP1 --> AP2["All-pass 2"]
@@ -184,6 +218,8 @@ not the LFO phase to the transport.
   and LFO histories are not saved in the host state.
 - Non-finite input is replaced with silence to prevent propagation; finite
   values follow the original equations.
+- The optional eight-band pre-EQ is a native addition and is not part of the
+  original worklet. It is off by default.
 
 The parameter IDs and version hints, Shape option order, bundle ID
 `com.spectralphaser.plugin`, and codes `SpPh`/`SpP1` are initial identifiers.
