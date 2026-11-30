@@ -99,7 +99,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SpectralPhaserAudioProcessor
             name + " Q", juce::NormalisableRange<float> { 0.25f, 8.0f }, 1.0f));
     }
     layout.add(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID { SpectralPhaserParameters::hm2Enabled, 3 }, "HM-2 Enabled", false));
+        juce::ParameterID { SpectralPhaserParameters::hm2Enabled, 3 }, "Distortion Enabled", false));
     for (const auto& parameter : SpectralPhaserParameters::hm2Floats)
         layout.add(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { parameter.id, 3 }, parameter.name, makeRange(parameter), parameter.initial));

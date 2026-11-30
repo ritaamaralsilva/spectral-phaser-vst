@@ -48,9 +48,9 @@ inline constexpr auto sync = "sync";
 inline constexpr auto eqEnabled = "eqEnabled";
 inline constexpr auto hm2Enabled = "hm2Enabled";
 inline constexpr std::array<FloatParameter, 3> hm2Floats {{
-    { "hm2Drive", "HM-2 Drive", 0.0f, 1.0f, 0.65f, false, "" },
-    { "hm2Low", "HM-2 Low", 0.0f, 1.0f, 0.5f, false, "" },
-    { "hm2High", "HM-2 High", 0.0f, 1.0f, 0.5f, false, "" }
+    { "hm2Drive", "Distortion Drive", 0.0f, 1.0f, 0.65f, false, "" },
+    { "hm2Low", "Distortion Low", 0.0f, 1.0f, 0.5f, false, "" },
+    { "hm2High", "Distortion High", 0.0f, 1.0f, 0.5f, false, "" }
 }};
 inline constexpr std::array<float, ParametricEQ::bandCount> eqDefaults {
     60.0f, 120.0f, 250.0f, 500.0f, 1000.0f, 2500.0f, 6000.0f, 12000.0f

@@ -45,7 +45,8 @@ private:
     juce::TextButton phaserViewButton { "PHASER" };
     juce::TextButton eqViewButton { "8-BAND EQ" };
     juce::ToggleButton eqEnabledButton { "EQ ON" };
-    juce::ToggleButton hm2EnabledButton { "HM-2 DRIVE" };
+    juce::ToggleButton hm2EnabledButton { "DISTORTION ON" };
+    juce::TextButton distortionButton { "DISTORTION  +" };
     juce::TextButton advancedButton { "ADVANCED  +" };
     LevelMeters levelMeters;
     EQDisplay eq;
@@ -55,8 +56,10 @@ private:
     std::unique_ptr<ButtonAttachment> syncAttachment;
     std::unique_ptr<ButtonAttachment> eqEnabledAttachment;
     std::unique_ptr<ButtonAttachment> hm2EnabledAttachment;
-    juce::Rectangle<int> hm2Bounds;
-    juce::Rectangle<int> advancedBounds;
+    enum class Panel { spectrum, distortion, advanced };
+    void selectPanel(Panel panel);
+    Panel currentPanel = Panel::spectrum;
+    juce::Rectangle<int> panelBounds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectralPhaserAudioProcessorEditor)
 };

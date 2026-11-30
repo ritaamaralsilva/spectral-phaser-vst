@@ -100,7 +100,8 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
     {
         auto& control = hm2Controls[i];
         const auto& parameter = SpectralPhaserParameters::hm2Floats[i];
-        control.label.setText(parameter.name, juce::dontSendNotification);
+        constexpr std::array<const char*, 3> labels { "DRIVE", "LOW", "HIGH" };
+        control.label.setText(labels[i], juce::dontSendNotification);
         control.label.setJustificationType(juce::Justification::centred);
         control.label.setColour(juce::Label::textColourId, PastelTheme::ink);
         addAndMakeVisible(control.label);
@@ -110,19 +111,26 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
         control.slider.setTooltip(parameter.name);
         addAndMakeVisible(control.slider);
         control.attachment = std::make_unique<SliderAttachment>(owner.parameters, parameter.id, control.slider);
+        control.label.setVisible(false);
+        control.slider.setVisible(false);
     }
     addAndMakeVisible(hm2EnabledButton);
+    hm2EnabledButton.setVisible(false);
     hm2EnabledAttachment = std::make_unique<ButtonAttachment>(owner.parameters, SpectralPhaserParameters::hm2Enabled,
                                                                hm2EnabledButton);
     hm2EnabledButton.onStateChange = [this]
     {
-        const auto opacity = hm2EnabledButton.getToggleState() ? 1.0f : 0.55f;
+        const auto enabled = hm2EnabledButton.getToggleState();
+        const auto opacity = enabled ? 1.0f : 0.55f;
+        distortionButton.setToggleState(enabled, juce::dontSendNotification);
+        distortionButton.setTooltip(enabled ? "Distortion is on; show or hide its controls"
+                                            : "Distortion is off; show or hide its controls");
         for (auto& control : hm2Controls)
         {
             control.slider.setAlpha(opacity);
             control.label.setAlpha(opacity);
         }
-        repaint(hm2Bounds);
+        repaint(panelBounds);
     };
     hm2EnabledButton.onStateChange();
 
@@ -155,21 +163,38 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
     phaserViewButton.onClick = [selectView] { selectView(false); };
     eqViewButton.onClick = [selectView] { selectView(true); };
     selectView(true);
+    addAndMakeVisible(distortionButton);
+    distortionButton.onClick = [this]
+    {
+        selectPanel(currentPanel == Panel::distortion ? Panel::spectrum : Panel::distortion);
+    };
     addAndMakeVisible(advancedButton);
     advancedButton.setTooltip("Switch between the spectrogram and advanced controls");
     advancedButton.onClick = [this]
     {
-        const bool open = !advanced[0].slider.isVisible();
-        spectrogram.setVisible(!open);
-        for (auto& control : advanced)
-        {
-            control.slider.setVisible(open);
-            control.label.setVisible(open);
-        }
-        advancedButton.setButtonText(open ? "SHOW SPECTRUM" : "ADVANCED  +");
-        repaint(advancedBounds);
+        selectPanel(currentPanel == Panel::advanced ? Panel::spectrum : Panel::advanced);
     };
     setSize(1000, 810);
+}
+
+void SpectralPhaserAudioProcessorEditor::selectPanel(Panel panel)
+{
+    currentPanel = panel;
+    spectrogram.setVisible(panel == Panel::spectrum);
+    hm2EnabledButton.setVisible(panel == Panel::distortion);
+    for (auto& control : hm2Controls)
+    {
+        control.slider.setVisible(panel == Panel::distortion);
+        control.label.setVisible(panel == Panel::distortion);
+    }
+    for (auto& control : advanced)
+    {
+        control.slider.setVisible(panel == Panel::advanced);
+        control.label.setVisible(panel == Panel::advanced);
+    }
+    distortionButton.setButtonText(panel == Panel::distortion ? "DISTORTION  -" : "DISTORTION  +");
+    advancedButton.setButtonText(panel == Panel::advanced ? "ADVANCED  -" : "ADVANCED  +");
+    repaint(panelBounds);
 }
 
 SpectralPhaserAudioProcessorEditor::~SpectralPhaserAudioProcessorEditor()
@@ -204,16 +229,23 @@ void SpectralPhaserAudioProcessorEditor::paint(juce::Graphics& g)
     g.fillRect(getWidth() - 133, 53, 48, 3);
     g.setColour(PastelTheme::sonicBlue);
     g.fillRect(getWidth() - 81, 53, 48, 3);
-    g.setColour(hm2EnabledButton.getToggleState() ? juce::Colour(0x99d5edf0) : juce::Colour(0x77fff5fa));
-    g.fillRoundedRectangle(hm2Bounds.toFloat(), 10.0f);
-    g.setColour(juce::Colour(0xffba9fb8));
-    g.drawRoundedRectangle(hm2Bounds.toFloat().reduced(0.5f), 10.0f, 1.0f);
-    if (advanced[0].slider.isVisible())
+    if (currentPanel != Panel::spectrum)
     {
         g.setColour(juce::Colour(0x99fff5fa));
-        g.fillRoundedRectangle(advancedBounds.toFloat(), 10.0f);
+        g.fillRoundedRectangle(panelBounds.toFloat(), 10.0f);
         g.setColour(juce::Colour(0xffba9fb8));
-        g.drawRoundedRectangle(advancedBounds.toFloat().reduced(0.5f), 10.0f, 1.0f);
+        g.drawRoundedRectangle(panelBounds.toFloat().reduced(0.5f), 10.0f, 1.0f);
+        if (currentPanel == Panel::distortion)
+        {
+            g.setColour(PastelTheme::ink);
+            g.setFont(juce::FontOptions(18.0f, juce::Font::bold));
+            g.drawText("DISTORTION", panelBounds.getX() + 24, panelBounds.getY() + 20, 200, 26,
+                       juce::Justification::centredLeft);
+            g.setColour(PastelTheme::mutedInk);
+            g.setFont(12.0f);
+            g.drawText("SATURATION AND TONE  /  BEFORE THE PHASER",
+                       panelBounds.getX() + 24, panelBounds.getY() + 48, 350, 20, juce::Justification::centredLeft);
+        }
     }
 }
 
@@ -246,12 +278,12 @@ void SpectralPhaserAudioProcessorEditor::resized()
     eq.setBounds(graphBounds);
     parametricEq.setBounds(graphBounds);
     content.removeFromTop(10);
-    advancedBounds = content.removeFromTop(175);
-    spectrogram.setBounds(advancedBounds);
-    content.removeFromTop(10);
-    hm2Bounds = content.removeFromTop(100);
-    auto hm2Content = hm2Bounds.reduced(12);
-    hm2EnabledButton.setBounds(hm2Content.removeFromLeft(150));
+    panelBounds = content.removeFromTop(285);
+    spectrogram.setBounds(panelBounds);
+    auto hm2Content = panelBounds.reduced(24);
+    hm2Content.removeFromTop(76);
+    hm2EnabledButton.setBounds(hm2Content.removeFromTop(30).removeFromLeft(180));
+    hm2Content.removeFromTop(16);
     for (std::size_t i = 0; i < hm2Controls.size(); ++i)
     {
         auto& control = hm2Controls[i];
@@ -260,8 +292,11 @@ void SpectralPhaserAudioProcessorEditor::resized()
         control.slider.setBounds(cell.removeFromTop(32));
     }
     content.removeFromTop(10);
-    advancedButton.setBounds(content.removeFromTop(32).removeFromRight(160));
-    auto advancedContent = advancedBounds.reduced(12, 12);
+    auto buttons = content.removeFromTop(32);
+    advancedButton.setBounds(buttons.removeFromRight(160));
+    buttons.removeFromRight(8);
+    distortionButton.setBounds(buttons.removeFromRight(160));
+    auto advancedContent = panelBounds.reduced(12, 40);
     for (int row = 0; row < 2; ++row)
     {
         auto rowBounds = advancedContent.removeFromTop(70);
