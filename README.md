@@ -17,8 +17,11 @@ operating system or host. The current DSP build has not yet been tested in a DAW
 
 ## Interface
 
-The interface combines a pastel pink, surf green and sonic blue palette with
-subtle VHS-inspired scanlines and a luminous spectrogram.
+The interface combines pastel pink, surf green and sonic blue with iridescent
+gradients, a cassette-inspired EQ frame, a CRT-style television frame,
+VHS-inspired scanlines and a luminous, audio-driven spectrogram. The reels,
+television dial and grille are decorative.
+Tooltips use the same light pastel palette.
 
 - **Rate**, **Depth** and **Mix** are the three main controls. Their arcs show
   their position between minimum and maximum without displaying numbers.
