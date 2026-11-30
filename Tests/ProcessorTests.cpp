@@ -18,14 +18,14 @@ bool check(bool condition, const char* message)
 bool referenceTests()
 {
     constexpr std::array<int, 10> points { 0, 1, 2, 127, 128, 1000, 4095, 8191, 16000, 32767 };
-    // Samples from the previous phaser with feedback settled at zero.
+    // Samples from the previous phaser with feedback and stereo width settled at zero.
     constexpr double expected[4][2][10] = {
-        { { 0.138349980, 0.081917554, 0.055509385, -0.306255758, -0.314211577, -0.272585660, -0.095507234, -0.175290808, 0.385858148, 0.089514583 },
-          { 0.268518507, 0.153755635, 0.086214080, -0.157452434, -0.158884570, -0.188931614, -0.122696213, -0.117137469, -0.100669883, -0.296548069 } },
-        { { 0.127800316, 0.062828019, 0.045339141, -0.395006716, -0.397952497, -0.369336456, 0.219469354, 0.240859389, -0.061111238, -0.309918523 },
-          { 0.245502278, 0.109711722, 0.057242054, -0.186811507, -0.188729852, -0.239623949, 0.120377176, -0.246780559, -0.354683548, -0.307766557 } },
-        { { 0.059260383, -0.031617075, -0.059531190, -0.278243154, -0.275238872, -0.202592194, -0.400978774, -0.374037564, 0.197995350, -0.255568415 },
-          { 0.165475473, 0.037181988, -0.047093496, -0.014723126, -0.015587406, -0.014086069, -0.245052591, 0.046053033, 0.068229839, -0.175839663 } },
+        { { 0.142110601, 0.089580387, 0.061595090, -0.236559063, -0.243770108, -0.177223653, -0.163853765, -0.208158746, 0.379861772, -0.249705881 },
+          { 0.262358040, 0.141144589, 0.076082997, -0.183096439, -0.183959782, -0.213010207, -0.064108185, -0.107511401, -0.095095985, -0.163615182 } },
+        { { 0.130404457, 0.067173757, 0.046836667, -0.390769511, -0.395498216, -0.369412810, 0.137376443, 0.140757546, -0.078123331, -0.147289187 },
+          { 0.240746707, 0.101774797, 0.054499231, -0.174466923, -0.176731393, -0.216731727, 0.154428840, -0.297783613, -0.318384409, -0.267693937 } },
+        { { 0.089612626, 0.028379817, -0.015274379, 0.157240108, 0.152742624, 0.161054373, -0.400418133, -0.382093549, 0.192113981, 0.008360845 },
+          { 0.165438697, 0.037111610, -0.047134854, -0.014460726, -0.015421950, -0.014092875, -0.245052561, 0.000688632, 0.063216582, 0.158427566 } },
         { { 0.129999995, 0.139699772, 0.149321139, -0.313964456, -0.313751459, -0.099256739, 0.219101578, 0.178607628, 0.381899536, -0.147480071 },
           { 0.239999995, 0.235738009, 0.231397077, -0.171259299, -0.174754366, -0.116894454, -0.057039537, -0.232058972, -0.225744128, -0.290613234 } }
     };
@@ -39,6 +39,7 @@ bool referenceTests()
         for (auto& value : p.values)
             value = static_cast<double>(static_cast<float>(value));
         p.values[SpectralPhaserDSP::feedback] = 0.0;
+        p.values[SpectralPhaserDSP::stereoWidth] = 0.0;
         p.shape = scenario == 1 ? 1 : scenario == 2 ? 2 : 0;
         p.sync = scenario == 1;
         if (p.sync)
@@ -72,7 +73,6 @@ bool referenceTests()
                 p.values[SpectralPhaserDSP::high1Frequency] = 2300;
                 p.values[SpectralPhaserDSP::high2Frequency] = 4900;
                 p.values[SpectralPhaserDSP::phase] = static_cast<double>(0.7f);
-                p.values[SpectralPhaserDSP::stereoWidth] = static_cast<double>(0.8f);
             }
             // Deliberately split quanta at non-multiples of four.
             dsp.process(audio[0].data() + base, audio[1].data() + base, 37, p);
@@ -82,10 +82,7 @@ bool referenceTests()
             for (std::size_t i = 0; i < points.size(); ++i)
             {
                 const auto sample = audio[channel][static_cast<std::size_t>(points[i])];
-                const auto magnitude = std::abs(sample);
-                const auto legacyClipped = magnitude <= 0.9 ? sample
-                    : std::copysign(0.9 + 0.1 * std::tanh((magnitude - 0.9) / 0.1), sample);
-                if (std::abs(legacyClipped - expected[scenario][channel][i]) > 0.0002)
+                if (std::abs(sample - expected[scenario][channel][i]) > 0.0002)
                 {
                     std::cerr << "Reference mismatch: scenario " << scenario << ", channel " << channel
                               << ", sample " << points[i] << ", actual "
@@ -222,6 +219,88 @@ bool robustnessTests()
                     difference += std::abs(left[i] - right[i]);
         }
         passed &= check(difference > 0.01, "random LFO states are independent across channels");
+    }
+    return passed;
+}
+
+bool stereoMotionTests()
+{
+    bool passed = true;
+    for (const auto width : { 0.0, 0.2, 1.0 })
+    {
+        SpectralPhaserDSP dsp;
+        dsp.prepare(48000.0);
+        SpectralPhaserDSP::Parameters p;
+        p.values[SpectralPhaserDSP::rate] = 1.0;
+        p.values[SpectralPhaserDSP::depth] = width > 0.0 && width < 1.0 ? 0.65 : 1.0;
+        p.values[SpectralPhaserDSP::sweep] = 0.0;
+        p.values[SpectralPhaserDSP::stereoWidth] = width;
+        p.values[SpectralPhaserDSP::feedback] = 0.0;
+        p.values[SpectralPhaserDSP::mix] = 1.0;
+        p.values[SpectralPhaserDSP::low] = p.values[SpectralPhaserDSP::high1]
+                                           = p.values[SpectralPhaserDSP::high2] = 0.0;
+        std::array<float, 240> left {}, right {};
+        double leftEnergy = 0.0, rightEnergy = 0.0, midEnergy = 0.0;
+        double minRatio = 100.0, maxRatio = 0.0;
+        for (int block = 0; block < 600; ++block)
+        {
+            for (std::size_t i = 0; i < left.size(); ++i)
+                left[i] = right[i] = static_cast<float>(0.05 * std::sin(2.0 * 3.14159265358979323846
+                                                  * 1000.0 * (block * 240.0 + static_cast<double>(i)) / 48000.0));
+            dsp.process(left.data(), right.data(), 240, p);
+            if (block >= 200)
+            {
+                for (std::size_t i = 0; i < left.size(); ++i)
+                {
+                    leftEnergy += left[i] * left[i];
+                    rightEnergy += right[i] * right[i];
+                    const auto mid = (left[i] + right[i]) * 0.5;
+                    midEnergy += mid * mid;
+                }
+                if ((block + 1) % 40 == 0)
+                {
+                    const auto ratio = leftEnergy / rightEnergy;
+                    minRatio = std::min(minRatio, ratio);
+                    maxRatio = std::max(maxRatio, ratio);
+                    passed &= check(midEnergy > 0.65 * (leftEnergy + rightEnergy) * 0.5,
+                                    "stereo movement remains audible when summed to mono");
+                    leftEnergy = rightEnergy = midEnergy = 0.0;
+                }
+            }
+        }
+        if (width == 0.0)
+            passed &= check(std::abs(minRatio - 1.0) < 0.001 && std::abs(maxRatio - 1.0) < 0.001,
+                            "zero stereo width leaves a centred mono signal centred");
+        else if (width == 1.0)
+            passed &= check(minRatio < 0.5 && maxRatio > 2.0,
+                            "the LFO moves the wet signal in both stereo directions");
+        else
+            passed &= check(minRatio < 0.75 && maxRatio > 1.33,
+                            "default depth and width produce measurable stereo movement");
+    }
+
+    SpectralPhaserDSP narrow, wide;
+    narrow.prepare(48000.0);
+    wide.prepare(48000.0);
+    SpectralPhaserDSP::Parameters p;
+    p.values[SpectralPhaserDSP::mix] = 0.0;
+    std::array<float, 240> a {}, b {}, c {}, d {};
+    for (int block = 0; block < 200; ++block)
+    {
+        for (std::size_t i = 0; i < a.size(); ++i)
+        {
+            const auto time = block * 240.0 + static_cast<double>(i);
+            a[i] = c[i] = static_cast<float>(0.1 * std::sin(time * 0.1));
+            b[i] = d[i] = static_cast<float>(0.1 * std::cos(time * 0.07));
+        }
+        p.values[SpectralPhaserDSP::stereoWidth] = 0.0;
+        narrow.process(a.data(), b.data(), 240, p);
+        p.values[SpectralPhaserDSP::stereoWidth] = 1.0;
+        wide.process(c.data(), d.data(), 240, p);
+        if (block >= 100)
+            for (std::size_t i = 0; i < a.size(); ++i)
+                passed &= check(std::abs(a[i] - c[i]) < 1.0e-6f && std::abs(b[i] - d[i]) < 1.0e-6f,
+                                "stereo motion does not pan the dry signal");
     }
     return passed;
 }
@@ -1131,6 +1210,7 @@ int main()
     processor.releaseResources();
     passed &= referenceTests();
     passed &= robustnessTests();
+    passed &= stereoMotionTests();
     passed &= parametricEQTests();
     passed &= outputLimiterTests();
     passed &= hm2Tests();
