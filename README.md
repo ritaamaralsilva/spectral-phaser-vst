@@ -22,9 +22,11 @@ subtle VHS-inspired scanlines and a luminous spectrogram.
 
 - **Rate**, **Depth** and **Mix** are the three main controls. Their arcs show
   their position between minimum and maximum without displaying numbers.
-- **HM-2 DRIVE** enables an optional distortion stage at the input. Its Drive,
-  Low and High controls remain editable while bypassed; the section is dimmed
-  when off. It is disabled by default.
+- Select **Distortion** to open the input distortion panel. **Distortion On**
+  enables it; Drive controls the saturation, while Low and High shape its tone.
+  The controls remain editable while bypassed and are dimmed when off. Click
+  **Distortion** again to return to the spectrogram; the button remains
+  highlighted while distortion is on. It is disabled by default.
 - Select **8-BAND EQ** for a separate, optional parametric pre-EQ. It starts
   disabled: turn on **EQ ON** to hear it. Drag its eight points horizontally
   for frequency and vertically for boost or cut (±12 dB). Use the mouse wheel
@@ -46,8 +48,9 @@ subtle VHS-inspired scanlines and a luminous spectrogram.
   -60 to 0 dBFS scale, before processing and after the limiter respectively.
   **GR** shows the limiter's gain reduction in dB.
 - **Shape** and **Sync** are always available. **Advanced** replaces the
-  spectrogram with the remaining controls without enlarging the window;
-  **Show Spectrum** restores it. Automation parameters are unchanged.
+  spectrogram with the remaining controls without enlarging the window.
+  Click it again to return to the spectrogram; switching between Advanced and
+  Distortion closes the other panel. Automation IDs are unchanged.
 
 ## Requirements
 
@@ -168,17 +171,22 @@ flowchart LR
 Each channel has three peaking filters, six all-pass filters and internal
 feedback, driven by four LFOs with independent channel states. Controls are
 smoothed with a 20 ms time constant and coefficients with 12 ms; coefficient
-targets are updated every four samples. The equal-power mix passes through the
-DC blocker, output gain and soft clip even at Mix = 0, so that setting is not
+targets are updated every four samples. The feedback loop is attenuated according
+to the maximum combined boost of the three bands to reduce runaway resonance;
+the Feedback control still adjusts its strength. This changes the sound of
+existing sessions with feedback enabled. The equal-power mix passes through the
+DC blocker and output gain even at Mix = 0, so that setting is not
 an exact bypass. When enabled, the pre-EQ also affects the signal at Mix = 0.
 The pre-EQ is bypassed by default, including when an older session is loaded.
 
-### HM-2-inspired input drive
+### Input distortion
 
 The optional drive sits before the pre-EQ and phaser. It uses a high-gain,
 biased saturation stage followed by a second, symmetric clipping stage, both
-using first-order antiderivative antialiasing. Three
-peaking filters: Low controls a band near 87 Hz, while High controls two
+using first-order antiderivative antialiasing. A stereo-linked, 20 ms power
+estimate attenuates the distorted signal when necessary to reduce level jumps;
+it never boosts it, and tone controls can still change its level. Three
+peaking filters shape the tone: Low controls a band near 87 Hz, while High controls two
 overlapping bands near 900 Hz and 1.3 kHz. A DC blocker follows the tone
 section. Drive and filter coefficients are smoothed over 20 ms; switching
 uses a 10 ms crossfade, after which bypass is bit-exact and processing stops.
@@ -193,10 +201,10 @@ also describes its multi-stage distortion and resonant EQ.
 The filter widths and gains, saturation curve and level are design choices,
 not measured component models. There is no oversampling; antialiasing reduces
 but does not eliminate aliasing. This is not a circuit-accurate or
-measurement-validated emulation of the pedal. The more aggressive drive changes
-the sound of existing sessions that have HM-2 Drive enabled.
+measurement-validated emulation of the pedal. The revised drive and level
+compensation change the sound of existing sessions that have distortion enabled.
 
-An always-on, stereo-linked limiter follows the original soft clipper. It
+An always-on, stereo-linked limiter follows the phaser's output gain. It
 estimates inter-sample peaks using 8x, 64-tap interpolation and targets
 -1 dBTP with an additional safety margin. Both channels receive the same gain
 reduction. Its 5 ms lookahead plus 64 samples of detector margin are reported
@@ -204,9 +212,10 @@ to the host as latency; attack is 0.5 ms and release is 100 ms. A final
 sample-peak safeguard also limits samples to -1 dBFS.
 
 True-peak reconstruction is an estimate, not a certified BS.1770 meter or an
-absolute guarantee for every downstream converter. The limiter cannot remove
-distortion already created by the soft clipper, and can change the sound of
-existing sessions at high output levels.
+absolute guarantee for every downstream converter. The limiter cannot prevent
+clipping at the input or in downstream tracks, master buses or plugins. The
+original pre-limiter soft clipper has been removed, so existing sessions can
+sound different at high output levels.
 
 ### Signal path
 
@@ -231,11 +240,10 @@ flowchart TB
     AP5 --> AP6["All-pass 6"]
     AP6 -->|"Wet"| Mix
     AP6 --> Feedback["tanh feedback<br/>one-sample delay"]
-    Feedback -->|"Feedback amount"| Sum
+    Feedback -->|"Band-gain-compensated feedback"| Sum
     Mix --> DC["DC blocker"]
     DC --> Gain["Output gain"]
-    Gain --> Clip["Soft clip"]
-    Clip --> Limiter["Stereo-linked output limiter"]
+    Gain --> Limiter["Stereo-linked output limiter"]
     Limiter --> Output["Channel output"]
 
     LFO["LOW, HIGH 1, HIGH 2<br/>and ALL-PASS LFOs"]
@@ -265,12 +273,11 @@ not the LFO phase to the transport.
   rather than `Math.random()`, so the sequences differ.
 - DSP state resets on `prepareToPlay`, `reset` and `releaseResources`. Filter
   and LFO histories are not saved in the host state.
-- Non-finite input is replaced with silence to prevent propagation; finite
-  values follow the original equations.
+- Non-finite input is replaced with silence to prevent propagation. The
+  phaser's original output soft clip has been removed before limiting.
 - The optional eight-band pre-EQ is a native addition and is not part of the
   original worklet. It is off by default.
-- The always-on output limiter is also a native addition and follows the
-  original soft clipper.
+- The always-on output limiter is also a native addition.
 
 The parameter IDs and version hints, Shape option order, bundle ID
 `com.spectralphaser.plugin`, and codes `SpPh`/`SpP1` are initial identifiers.
