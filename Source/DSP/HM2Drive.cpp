@@ -35,6 +35,7 @@ void HM2Drive::reset()
     coefficients = {};
     drive = 0.65;
     wet = 0.0;
+    inputPower = outputPower = 0.0;
 }
 
 double HM2Drive::Filter::process(double input, const Coefficients& c)
@@ -102,6 +103,8 @@ void HM2Drive::process(float* left, float* right, int numSamples, const Paramete
             c.a1 += (t.a1 - c.a1) * smoothing;
             c.a2 += (t.a2 - c.a2) * smoothing;
         }
+        std::array<double, 2> drySamples {}, distortedSamples {};
+        double inputPeak = 0.0, outputPeak = 0.0;
         for (std::size_t ch = 0; ch < buffers.size(); ++ch)
         {
             if (buffers[ch] == nullptr)
@@ -110,18 +113,31 @@ void HM2Drive::process(float* left, float* right, int numSamples, const Paramete
             const auto sample = static_cast<double>(buffers[ch][i]);
             const auto dry = std::isfinite(sample) ? sample : 0.0;
             const auto input = std::clamp(dry, -8.0, 8.0);
-            const auto driven = input * (2.0 + 98.0 * drive * drive);
+            const auto driven = input * (2.0 + 300.0 * drive * drive);
             const auto firstStage = saturate(driven, state.previousDriveInput, 0.18);
             state.previousDriveInput = driven;
             const auto clipInput = firstStage * 2.4;
-            auto value = 0.32 * saturate(clipInput, state.previousClipInput, 0.0);
+            const auto value = 0.32 * saturate(clipInput, state.previousClipInput, 0.0);
             state.previousClipInput = clipInput;
-            for (std::size_t band = 0; band < coefficients.size(); ++band)
-                value = state.filters[band].process(value, coefficients[band]);
-            const auto dcBlocked = value - state.dcInput + dcPole * state.dcOutput;
-            state.dcInput = value;
-            state.dcOutput = std::isfinite(dcBlocked) ? dcBlocked : 0.0;
-            buffers[ch][i] = static_cast<float>(dry + (state.dcOutput - dry) * wet);
+            drySamples[ch] = dry;
+            distortedSamples[ch] = value;
+            inputPeak = std::max(inputPeak, std::abs(dry));
+            outputPeak = std::max(outputPeak, std::abs(value));
         }
+        inputPower += smoothing * (inputPeak * inputPeak - inputPower);
+        outputPower += smoothing * (outputPeak * outputPeak - outputPower);
+        const auto level = outputPower > 1.0e-20 ? std::min(1.0, std::sqrt(inputPower / outputPower)) : 1.0;
+        for (std::size_t ch = 0; ch < buffers.size(); ++ch)
+            if (buffers[ch] != nullptr)
+            {
+                auto& state = channels[ch];
+                auto value = distortedSamples[ch] * level;
+                for (std::size_t band = 0; band < coefficients.size(); ++band)
+                    value = state.filters[band].process(value, coefficients[band]);
+                const auto dcBlocked = value - state.dcInput + dcPole * state.dcOutput;
+                state.dcInput = value;
+                state.dcOutput = std::isfinite(dcBlocked) ? dcBlocked : 0.0;
+                buffers[ch][i] = static_cast<float>(drySamples[ch] + (state.dcOutput - drySamples[ch]) * wet);
+            }
     }
 }

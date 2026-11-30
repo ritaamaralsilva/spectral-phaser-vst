@@ -36,4 +36,5 @@ private:
     std::array<Coefficients, 3> coefficients {};
     double sampleRate = 44100.0, smoothing = 0.0, dcPole = 0.0;
     double drive = 0.65, wet = 0.0;
+    double inputPower = 0.0, outputPower = 0.0;
 };
