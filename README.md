@@ -8,12 +8,12 @@ available for host automation and saved with the plugin state.
 
 | Platform | Format | Status |
 | --- | --- | --- |
-| macOS | VST3 and Audio Unit (AU) | Built on Apple Silicon; earlier VST3 scaffold tested in a DAW |
-| Windows | VST3 | Build and host compatibility not yet validated |
+| macOS | VST3 and Audio Unit (AU) | Built on Apple Silicon; tested in a DAW on macOS |
+| Windows | VST3 | Built for x64; tested in a DAW on Windows |
 
 VST3 is a cross-platform format; AU is an Apple format used by hosts such as
 Logic Pro. Format support does not by itself guarantee compatibility with every
-operating system or host. The current DSP build has not yet been tested in a DAW.
+operating system or host.
 
 ## Interface
 
@@ -107,8 +107,7 @@ be started from the Actions tab with **Run workflow**. It checks out JUCE at
 the same revision used for the macOS build and compiles the x64 Release VST3.
 Download `SpectralPhaser-Windows-x64-VST3` from the completed run's
 **Artifacts** section and locate the complete `SpectralPhaser.vst3` bundle
-inside the archive. The workflow and host compatibility have not yet been
-validated on Windows.
+inside the archive. The workflow has successfully built the Windows VST3.
 
 These steps are intended for a native Windows build but have **not yet been
 validated** for this project.
