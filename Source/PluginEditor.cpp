@@ -247,7 +247,6 @@ void SpectralPhaserAudioProcessorEditor::paint(juce::Graphics& g)
     g.setFont(12.0f);
     g.drawText("HOLOGRAPHIC STEREO MODULATION", 30, 49, 420, 20, juce::Justification::centredLeft);
     g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
-    g.drawText("HI-FI  /  STEREO", getWidth() - 185, 26, 150, 20, juce::Justification::centredRight);
     g.setColour(PastelTheme::pink);
     g.fillRect(getWidth() - 185, 53, 48, 3);
     g.setColour(PastelTheme::surfGreen);
@@ -279,7 +278,7 @@ void SpectralPhaserAudioProcessorEditor::paint(juce::Graphics& g)
 
 void SpectralPhaserAudioProcessorEditor::resized()
 {
-    levelMeters.setBounds(480, 18, 320, 44);
+    levelMeters.setBounds((getWidth() - 350) / 2, 18, 350, 60);
     auto content = getLocalBounds().reduced(24);
     content.removeFromTop(68);
     auto top = content.removeFromTop(150);

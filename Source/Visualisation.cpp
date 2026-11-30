@@ -166,13 +166,20 @@ void LevelMeters::timerCallback()
 
 void LevelMeters::paint(juce::Graphics& g)
 {
-    drawPanel(g, getLocalBounds().toFloat());
-    auto area = getLocalBounds().reduced(8, 5);
+    const auto casingBounds = getLocalBounds().toFloat();
+    drawVhsCasing(g, casingBounds, 9.0f);
+    g.setColour(PastelTheme::ink);
+    g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
+    g.drawText("STEREO PREAMP", 12, 3, 125, 12, juce::Justification::centredLeft);
+    g.setFont(9.0f);
+    g.drawText("PEAK / dBFS", getWidth() - 110, 3, 98, 12, juce::Justification::centredRight);
+    drawPanel(g, casingBounds.reduced(7.0f).withTrimmedTop(8.0f));
+    auto area = getLocalBounds().reduced(12, 0).withTrimmedTop(19).withTrimmedBottom(8);
     const auto drawMeter = [&g](juce::Rectangle<int> bounds, const char* name, const std::array<float, 2>& levels)
     {
         g.setColour(PastelTheme::screenText);
         g.setFont(10.0f);
-        g.drawText(name, bounds.removeFromLeft(30), juce::Justification::centredLeft);
+        g.drawText(name, bounds.removeFromLeft(30), juce::Justification::centred);
         for (int channel = 0; channel < 2; ++channel)
         {
             auto row = bounds.removeFromTop(13);
@@ -187,8 +194,8 @@ void LevelMeters::paint(juce::Graphics& g)
             g.fillRoundedRectangle(fill, 2.0f);
         }
     };
-    auto inputArea = area.removeFromLeft((area.getWidth() - 54) / 2);
-    auto outputArea = area.removeFromLeft(area.getWidth() - 54);
+    auto inputArea = area.removeFromLeft((area.getWidth() - 58) / 2);
+    auto outputArea = area.removeFromLeft(area.getWidth() - 58);
     drawMeter(inputArea, "IN", input);
     drawMeter(outputArea, "OUT", output);
     g.setColour(PastelTheme::screenMuted);
@@ -196,7 +203,7 @@ void LevelMeters::paint(juce::Graphics& g)
     const auto gain = std::max(1.0e-6f, 1.0f - reduction);
     g.setFont(9.0f);
     g.drawText("GR " + juce::String(-juce::Decibels::gainToDecibels(gain), 1) + " dB",
-               area, juce::Justification::centredRight);
+               area, juce::Justification::centred);
 }
 
 Spectrogram::Spectrogram(SpectralPhaserAudioProcessor& processor) : owner(processor)

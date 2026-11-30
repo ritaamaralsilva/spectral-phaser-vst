@@ -942,6 +942,9 @@ bool interfaceTests()
         if (!check(meters != nullptr && meters->isVisible()
                    && editor->getLocalBounds().contains(meters->getBounds()), "level meters fit in the editor"))
             return false;
+        passed &= check(std::abs(meters->getBounds().getCentreX() - editor->getWidth() / 2) <= 1,
+                        "preamp meters are centered in the editor");
+        passed &= check(meters->getY() >= 18, "preamp meters have space above the editor frame");
         const auto silentMeters = meters->createComponentSnapshot(meters->getLocalBounds());
         juce::AudioBuffer<float> audio(2, 512);
         for (int i = 0; i < audio.getNumSamples(); ++i)
