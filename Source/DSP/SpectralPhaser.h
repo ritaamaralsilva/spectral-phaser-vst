@@ -77,8 +77,9 @@ private:
     std::array<double, 4> phases {};
     Parameters controls;
     double sampleRate = 44100.0;
-    double coefficientSmoothing = 0.0, controlSmoothing = 0.0;
+    double coefficientSmoothing = 0.0, controlSmoothing = 0.0, panSmoothing = 0.0;
     double feedbackHeadroom = 1.0;
+    double panPosition = 0.0;
     unsigned int coefficientCounter = 0;
     std::uint32_t seed;
 };

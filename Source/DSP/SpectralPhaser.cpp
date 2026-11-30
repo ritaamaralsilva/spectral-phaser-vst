@@ -27,6 +27,7 @@ void SpectralPhaserDSP::prepare(double newSampleRate)
     sampleRate = std::isfinite(newSampleRate) && newSampleRate >= 100.0 ? newSampleRate : 44100.0;
     coefficientSmoothing = 1.0 - std::exp(-1.0 / (sampleRate * 0.012));
     controlSmoothing = 1.0 - std::exp(-1.0 / (sampleRate * 0.02));
+    panSmoothing = 1.0 - std::exp(-1.0 / (sampleRate * 0.005));
     reset();
 }
 
@@ -39,6 +40,7 @@ void SpectralPhaserDSP::reset()
     controls = {};
     coefficientCounter = 0;
     feedbackHeadroom = 1.0;
+    panPosition = 0.0;
     for (auto& channel : channels)
         for (auto& lfo : channel.lfos)
         {
@@ -182,6 +184,7 @@ void SpectralPhaserDSP::process(float* left, float* right, int numSamples, const
         }
         const auto feedbackAmount = 0.72 * (c[feedback] / 0.8) * feedbackHeadroom;
         const auto modulationDepth = c[depth] * c[sweep];
+        std::array<double, 2> wetPanGains {};
 
         for (std::size_t channelIndex = 0; channelIndex < channels.size(); ++channelIndex)
         {
@@ -193,6 +196,13 @@ void SpectralPhaserDSP::process(float* left, float* right, int numSamples, const
             const auto high2Mod = channel.lfos[2].next(phases[2] - c[phase] * 0.37 + stereoPhase, shape);
             const auto allPassMod = channel.lfos[3].next(phases[3] + c[phase] * 0.25 + stereoPhase, shape);
             allPassModulation[channelIndex] = static_cast<float>(allPassMod);
+            if (channelIndex == 0)
+            {
+                const auto panTarget = std::clamp(1.2 * c[stereoWidth] * c[depth] * allPassMod, -0.65, 0.65);
+                panPosition += (panTarget - panPosition) * panSmoothing;
+                const auto normalisation = 1.0 / std::sqrt(1.0 + panPosition * panPosition);
+                wetPanGains = { (1.0 - panPosition) * normalisation, (1.0 + panPosition) * normalisation };
+            }
 
             if (updateCoefficients)
             {
@@ -232,7 +242,7 @@ void SpectralPhaserDSP::process(float* left, float* right, int numSamples, const
                     wet = channel.bands[2].process(wet, coefficientSmoothing);
             }
             channel.feedback = std::tanh(wet * 0.55);
-            const auto blended = dry * dryLevel + wet * wetLevel;
+            const auto blended = dry * dryLevel + wet * wetLevel * wetPanGains[channelIndex];
             const auto dcBlocked = blended - channel.dcInput + 0.995 * channel.dcOutput;
             channel.dcInput = finiteOrZero(blended);
             channel.dcOutput = finiteOrZero(dcBlocked);
