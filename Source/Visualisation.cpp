@@ -96,6 +96,34 @@ void drawEQPanel(juce::Graphics& g, juce::Rectangle<float> area)
     }
 }
 
+void drawFrequencyScale(juce::Graphics& g, juce::Rectangle<float> plot, int labelY, bool drawGrid)
+{
+    struct Tick { float frequency; const char* label; };
+    constexpr std::array<Tick, 13> ticks {{
+        { 20.0f, "20 Hz" }, { 50.0f, "50" }, { 100.0f, "100" }, { 200.0f, "200" },
+        { 300.0f, "300" }, { 400.0f, "400" }, { 500.0f, "500" }, { 800.0f, "800" },
+        { 1000.0f, "1k" }, { 2000.0f, "2k" }, { 5000.0f, "5k" },
+        { 10000.0f, "10k" }, { 20000.0f, "20 kHz" }
+    }};
+    g.setFont(10.0f);
+    for (const auto& tick : ticks)
+    {
+        const auto x = plot.getX() + plot.getWidth() * xForFrequency(tick.frequency);
+        if (drawGrid)
+        {
+            g.setColour(juce::Colour(0xff514060));
+            g.drawVerticalLine(static_cast<int>(x), plot.getY(), plot.getBottom());
+        }
+        g.setColour(PastelTheme::screenMuted);
+        g.drawLine(x, plot.getBottom(), x, plot.getBottom() + 3.0f, 1.0f);
+        const auto labelX = juce::jlimit(plot.getX(), plot.getRight() - 48.0f, x - 24.0f);
+        const auto alignment = tick.frequency <= minFrequency ? juce::Justification::centredLeft
+                             : tick.frequency >= maxFrequency ? juce::Justification::centredRight
+                                                              : juce::Justification::centred;
+        g.drawText(tick.label, static_cast<int>(labelX), labelY, 48, 14, alignment);
+    }
+}
+
 void drawLfoMeter(juce::Graphics& g, const SpectralPhaserAudioProcessor& owner, int width)
 {
     const auto left = static_cast<float>(width - 164);
@@ -267,12 +295,8 @@ void Spectrogram::paint(juce::Graphics& g)
     g.drawText("OUTPUT SPECTROGRAM", header.removeFromLeft(260), juce::Justification::centredLeft);
     g.setColour(PastelTheme::surfGreen);
     g.setFont(10.0f);
-    g.drawText("LIVE  /  STEREO", header, juce::Justification::centredRight);
+    g.drawText("LIVE  /  STEREO  /  NEWEST AT TOP", header, juce::Justification::centredRight);
     auto footer = content.removeFromBottom(18);
-    g.setColour(PastelTheme::screenMuted);
-    g.drawText("20 Hz", footer.removeFromLeft(60), juce::Justification::centredLeft);
-    g.drawText("20 kHz", footer.removeFromRight(60), juce::Justification::centredRight);
-    g.drawText("NEWEST AT TOP  /  L + R ENERGY", footer, juce::Justification::centred);
     {
         juce::Graphics::ScopedSaveState state(g);
         juce::Path screenShape;
@@ -288,23 +312,14 @@ void Spectrogram::paint(juce::Graphics& g)
     imageRim.addColour(0.5, PastelTheme::surfGreen.withAlpha(0.75f));
     g.setGradientFill(imageRim);
     g.drawRoundedRectangle(content.toFloat().reduced(0.5f), 8.0f, 1.0f);
+    drawFrequencyScale(g, content.toFloat(), footer.getY() + 3, false);
 
     g.setColour(PastelTheme::ink);
     g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
     g.drawText("VHS", side.removeFromTop(26), juce::Justification::centred);
     g.setFont(9.0f);
     g.drawText("HI-FI", side.removeFromTop(16), juce::Justification::centred);
-    side.removeFromTop(18);
-    auto dial = side.removeFromTop(48).toFloat().reduced(8.0f, 3.0f);
-    dial = dial.withSizeKeepingCentre(38.0f, 38.0f);
-    juce::ColourGradient dialGradient(juce::Colour(0xfffff8fc), dial.getTopLeft(),
-                                     juce::Colour(0xffae9cb9), dial.getBottomRight(), false);
-    g.setGradientFill(dialGradient);
-    g.fillEllipse(dial);
-    g.setColour(juce::Colour(0xff866f8f));
-    g.drawEllipse(dial, 1.0f);
-    g.drawLine(dial.getCentreX(), dial.getY() + 5.0f, dial.getCentreX(), dial.getY() + 13.0f, 1.5f);
-    side.removeFromTop(16);
+    side.removeFromTop(82);
     auto grille = side.removeFromTop(50).reduced(8, 2);
     g.setColour(juce::Colour(0x88745d7e));
     for (int y = grille.getY(); y < grille.getBottom(); y += 5)
@@ -358,11 +373,7 @@ void EQDisplay::paint(juce::Graphics& g)
         const auto y = plot.getY() + plot.getHeight() * static_cast<float>(i) / 4.0f;
         g.drawHorizontalLine(static_cast<int>(y), plot.getX(), plot.getRight());
     }
-    for (const auto frequency : { 50.0f, 100.0f, 500.0f, 1000.0f, 5000.0f, 10000.0f })
-    {
-        const auto x = plot.getX() + plot.getWidth() * xForFrequency(frequency);
-        g.drawVerticalLine(static_cast<int>(x), plot.getY(), plot.getBottom());
-    }
+    drawFrequencyScale(g, plot, getHeight() - 21, true);
 
     const auto resonance = owner.parameters.getRawParameterValue("resonance")->load();
     const auto q = 0.6 + static_cast<double>(resonance) * 5.4;
@@ -415,10 +426,6 @@ void EQDisplay::paint(juce::Graphics& g)
                    labelX, static_cast<int>(point.y) - 25, 60, 16,
                    juce::Justification::centred);
     }
-    g.setColour(PastelTheme::screenMuted);
-    g.setFont(11.0f);
-    g.drawText("20 Hz", 20, getHeight() - 20, 60, 15, juce::Justification::centredLeft);
-    g.drawText("20 kHz", getWidth() - 80, getHeight() - 20, 60, 15, juce::Justification::centredRight);
 }
 
 void EQDisplay::mouseDown(const juce::MouseEvent& event)
@@ -529,9 +536,7 @@ void ParametricEQDisplay::paint(juce::Graphics& g)
     for (int i = 0; i <= 4; ++i)
         g.drawHorizontalLine(static_cast<int>(plot.getY() + plot.getHeight() * static_cast<float>(i) / 4.0f),
                              plot.getX(), plot.getRight());
-    for (const auto frequency : { 50.0f, 100.0f, 500.0f, 1000.0f, 5000.0f, 10000.0f })
-        g.drawVerticalLine(static_cast<int>(plot.getX() + plot.getWidth() * xForFrequency(frequency)),
-                           plot.getY(), plot.getBottom());
+    drawFrequencyScale(g, plot, getHeight() - 21, true);
     std::array<double, ParametricEQ::bandCount> f {}, gain {}, q {};
     for (std::size_t i = 0; i < f.size(); ++i)
     {
@@ -575,8 +580,6 @@ void ParametricEQDisplay::paint(juce::Graphics& g)
     }
     g.setColour(PastelTheme::screenMuted);
     g.setFont(11.0f);
-    g.drawText("20 Hz", 20, getHeight() - 20, 60, 15, juce::Justification::centredLeft);
-    g.drawText("20 kHz", getWidth() - 80, getHeight() - 20, 60, 15, juce::Justification::centredRight);
     g.drawText("+12 dB", getWidth() - 70, 32, 50, 15, juce::Justification::centredRight);
     g.drawText("-12 dB", getWidth() - 70, getHeight() - 40, 50, 15, juce::Justification::centredRight);
 }

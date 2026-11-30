@@ -1019,6 +1019,36 @@ bool interfaceTests()
         if (rateSlider == nullptr || advancedButton == nullptr || eq == nullptr || spectrogram == nullptr
             || parametricEq == nullptr || phaserView == nullptr || eqView == nullptr || eqEnabled == nullptr
             || hm2Enabled == nullptr || hm2Drive == nullptr || distortionButton == nullptr) return false;
+        const auto hasFrequencyLabel = [](const juce::Image& image, juce::Rectangle<float> plot,
+                                          int labelY, float frequency)
+        {
+            const auto x = plot.getX() + plot.getWidth() * std::log(frequency / 20.0f) / std::log(1000.0f);
+            int brightPixels = 0;
+            for (int y = labelY; y < labelY + 14; ++y)
+                for (int column = static_cast<int>(x) - 20; column <= static_cast<int>(x) + 20; ++column)
+                    if (image.getPixelAt(column, y).getPerceivedBrightness() > 0.5f)
+                        ++brightPixels;
+            return brightPixels >= 5;
+        };
+        const auto eqPlotBounds = eq->getLocalBounds().toFloat().reduced(20.0f)
+                                      .withTrimmedTop(28.0f).withTrimmedBottom(15.0f);
+        const auto baseImage = eq->createComponentSnapshot(eq->getLocalBounds());
+        const auto parametricImage = parametricEq->createComponentSnapshot(parametricEq->getLocalBounds());
+        auto spectrumBounds = spectrogram->getLocalBounds().reduced(9);
+        spectrumBounds.removeFromRight(72);
+        spectrumBounds = spectrumBounds.reduced(3).reduced(12, 9);
+        spectrumBounds.reduce(7, 4);
+        spectrumBounds.removeFromTop(20);
+        const auto spectrumFooter = spectrumBounds.removeFromBottom(18);
+        const auto spectrumImage = spectrogram->createComponentSnapshot(spectrogram->getLocalBounds());
+        for (const auto frequency : { 100.0f, 300.0f, 1000.0f, 10000.0f })
+        {
+            passed &= check(hasFrequencyLabel(baseImage, eqPlotBounds, eq->getHeight() - 21, frequency)
+                            && hasFrequencyLabel(parametricImage, eqPlotBounds, eq->getHeight() - 21, frequency)
+                            && hasFrequencyLabel(spectrumImage, spectrumBounds.toFloat(),
+                                                 spectrumFooter.getY() + 3, frequency),
+                            "EQ and spectrogram label logarithmic frequency positions");
+        }
         passed &= check(!hm2Enabled->isVisible() && !hm2Drive->isVisible() && spectrogram->isVisible(),
                         "distortion controls are initially collapsed");
         distortionButton->onClick();
