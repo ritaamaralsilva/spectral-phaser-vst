@@ -1,0 +1,48 @@
+name: Build Windows VST3
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout JUCE
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: 654bdbc7a9db0dae90849b44abe91f339e9f0768
+          path: JUCE
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Configure CMake
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DSPECTRALPHASER_JUCE_PATH=$env:GITHUB_WORKSPACE/JUCE"
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target SpectralPhaser_VST3
+
+      - name: Verify VST3 bundle
+        shell: pwsh
+        run: |
+          $binary = "build/SpectralPhaser_artefacts/Release/VST3/SpectralPhaser.vst3/Contents/x86_64-win/SpectralPhaser.vst3"
+          if (-not (Test-Path -PathType Leaf $binary)) {
+            throw "Windows x64 VST3 binary not found at $binary"
+          }
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpectralPhaser-Windows-x64-VST3
+          path: build/**/*.vst3
+          if-no-files-found: error

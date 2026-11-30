@@ -103,6 +103,14 @@ the installed version.
 
 ## Build on Windows
 
+The **Build Windows VST3** GitHub Actions workflow runs on pushes and can also
+be started from the Actions tab with **Run workflow**. It checks out JUCE at
+the same revision used for the macOS build and compiles the x64 Release VST3.
+Download `SpectralPhaser-Windows-x64-VST3` from the completed run's
+**Artifacts** section and locate the complete `SpectralPhaser.vst3` bundle
+inside the archive. The workflow and host compatibility have not yet been
+validated on Windows.
+
 These steps are intended for a native Windows build but have **not yet been
 validated** for this project.
 
