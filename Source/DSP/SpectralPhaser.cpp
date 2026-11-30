@@ -14,12 +14,6 @@ double finiteOrZero(double value)
     return std::isfinite(value) ? value : 0.0;
 }
 
-double softClip(double sample)
-{
-    const auto magnitude = std::abs(sample);
-    return magnitude <= 0.9 ? sample
-                            : std::copysign(0.9 + 0.1 * std::tanh((magnitude - 0.9) / 0.1), sample);
-}
 }
 
 SpectralPhaserDSP::SpectralPhaserDSP()
@@ -232,7 +226,7 @@ void SpectralPhaserDSP::process(float* left, float* right, int numSamples, const
             const auto dcBlocked = blended - channel.dcInput + 0.995 * channel.dcOutput;
             channel.dcInput = finiteOrZero(blended);
             channel.dcOutput = finiteOrZero(dcBlocked);
-            buffers[channelIndex][frame] = static_cast<float>(softClip(channel.dcOutput * c[output]));
+            buffers[channelIndex][frame] = static_cast<float>(channel.dcOutput * c[output]);
         }
     }
 }
