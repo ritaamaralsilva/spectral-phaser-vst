@@ -38,6 +38,7 @@ void SpectralPhaserDSP::reset()
     allPassModulation = {};
     controls = {};
     coefficientCounter = 0;
+    feedbackHeadroom = 1.0;
     for (auto& channel : channels)
         for (auto& lfo : channel.lfos)
         {
@@ -170,7 +171,16 @@ void SpectralPhaserDSP::process(float* left, float* right, int numSamples, const
         coefficientCounter = (coefficientCounter + 1u) % 4u;
         const auto dryLevel = std::cos(c[mix] * pi * 0.5);
         const auto wetLevel = std::sin(c[mix] * pi * 0.5);
-        const auto feedbackAmount = std::clamp(c[feedback] * (0.25 + c[resonance] * 0.75), 0.0, 0.78);
+        if (updateCoefficients)
+        {
+            const auto bandGain = 5.0 + c[resonance] * 11.0;
+            const auto maxBoostDb = c[low] * bandGain + (c[high1] + c[high2]) * (bandGain + 2.0);
+            const auto safeHeadroom = std::pow(10.0, -maxBoostDb / 20.0);
+            // The product of the three peak gains bounds their combined gain, even when bands overlap.
+            feedbackHeadroom = std::min(safeHeadroom,
+                                        feedbackHeadroom + (safeHeadroom - feedbackHeadroom) * coefficientSmoothing * 4.0);
+        }
+        const auto feedbackAmount = 0.6 * (c[feedback] / 0.8) * feedbackHeadroom;
         const auto modulationDepth = c[depth] * c[sweep];
 
         for (std::size_t channelIndex = 0; channelIndex < channels.size(); ++channelIndex)

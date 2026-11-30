@@ -78,6 +78,7 @@ private:
     Parameters controls;
     double sampleRate = 44100.0;
     double coefficientSmoothing = 0.0, controlSmoothing = 0.0;
+    double feedbackHeadroom = 1.0;
     unsigned int coefficientCounter = 0;
     std::uint32_t seed;
 };
