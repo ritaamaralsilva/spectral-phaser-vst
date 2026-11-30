@@ -18,16 +18,16 @@ bool check(bool condition, const char* message)
 bool referenceTests()
 {
     constexpr std::array<int, 10> points { 0, 1, 2, 127, 128, 1000, 4095, 8191, 16000, 32767 };
-    // Samples captured from the original worklet, with 128-sample render quanta.
+    // Samples from the previous phaser with feedback settled at zero.
     constexpr double expected[4][2][10] = {
-        { { 0.079677917, 0.085622981, 0.091519974, -0.444643289, -0.447199851, -0.241761416, -0.056880839, -0.223474979, -0.010139663, -0.854657710 },
-          { 0.147097692, 0.144485489, 0.141824901, -0.222988605, -0.227997780, -0.029634535, 0.226166740, -0.149501324, -0.119219743, -0.043568578 } },
-        { { 0.079677917, 0.085622981, 0.091519974, -0.444424599, -0.447001129, -0.230978847, -0.228413805, -1.0, -0.161643669, -0.178002521 },
-          { 0.147097692, 0.144485489, 0.141824901, -0.222654730, -0.227658078, -0.023393728, -0.008543487, 1.0, 0.999882519, -0.128359839 } },
-        { { 0.079607338, 0.085470982, 0.091275834, -0.439506948, -0.442207217, -0.231691480, 0.263694018, -0.448771954, -0.274962902, -1.0 },
-          { 0.146967396, 0.144228950, 0.141446292, -0.219064713, -0.223974824, 0.020950980, 0.320365876, 0.005046765, 0.202532187, 0.146832153 } },
-        { { 0.079775311, 0.085832603, 0.091856487, -0.447531879, -0.449827254, -0.166486859, 0.215977803, 0.178533033, 0.381899506, -0.147480071 },
-          { 0.147277504, 0.144839317, 0.142346740, -0.226475224, -0.231532962, -0.093966879, -0.052770939, -0.232060552, -0.225744128, -0.290613234 } }
+        { { 0.138349980, 0.081917554, 0.055509385, -0.306255758, -0.314211577, -0.272585660, -0.095507234, -0.175290808, 0.385858148, 0.089514583 },
+          { 0.268518507, 0.153755635, 0.086214080, -0.157452434, -0.158884570, -0.188931614, -0.122696213, -0.117137469, -0.100669883, -0.296548069 } },
+        { { 0.127800316, 0.062828019, 0.045339141, -0.395006716, -0.397952497, -0.369336456, 0.219469354, 0.240859389, -0.061111238, -0.309918523 },
+          { 0.245502278, 0.109711722, 0.057242054, -0.186811507, -0.188729852, -0.239623949, 0.120377176, -0.246780559, -0.354683548, -0.307766557 } },
+        { { 0.059260383, -0.031617075, -0.059531190, -0.278243154, -0.275238872, -0.202592194, -0.400978774, -0.374037564, 0.197995350, -0.255568415 },
+          { 0.165475473, 0.037181988, -0.047093496, -0.014723126, -0.015587406, -0.014086069, -0.245052591, 0.046053033, 0.068229839, -0.175839663 } },
+        { { 0.129999995, 0.139699772, 0.149321139, -0.313964456, -0.313751459, -0.099256739, 0.219101578, 0.178607628, 0.381899536, -0.147480071 },
+          { 0.239999995, 0.235738009, 0.231397077, -0.171259299, -0.174754366, -0.116894454, -0.057039537, -0.232058972, -0.225744128, -0.290613234 } }
     };
 
     bool passed = true;
@@ -38,6 +38,7 @@ bool referenceTests()
         SpectralPhaserDSP::Parameters p;
         for (auto& value : p.values)
             value = static_cast<double>(static_cast<float>(value));
+        p.values[SpectralPhaserDSP::feedback] = 0.0;
         p.shape = scenario == 1 ? 1 : scenario == 2 ? 2 : 0;
         p.sync = scenario == 1;
         if (p.sync)
@@ -46,6 +47,10 @@ bool referenceTests()
             p.values[SpectralPhaserDSP::mix] = 1.0;
         if (scenario == 3)
             p.values[SpectralPhaserDSP::mix] = 0.0;
+
+        std::array<float, 128> silenceL {}, silenceR {};
+        for (int i = 0; i < 750; ++i)
+            dsp.process(silenceL.data(), silenceR.data(), 128, p);
 
         std::array<std::vector<float>, 2> audio { std::vector<float>(32768), std::vector<float>(32768) };
         for (int n = 0; n < 32768; ++n)
@@ -60,7 +65,6 @@ bool referenceTests()
                 p.values[SpectralPhaserDSP::rate] = static_cast<double>(4.2f);
                 p.values[SpectralPhaserDSP::depth] = static_cast<double>(0.95f);
                 p.values[SpectralPhaserDSP::resonance] = static_cast<double>(0.9f);
-                p.values[SpectralPhaserDSP::feedback] = static_cast<double>(0.8f);
             }
             if (base == 16384)
             {
@@ -76,13 +80,19 @@ bool referenceTests()
         }
         for (std::size_t channel = 0; channel < 2; ++channel)
             for (std::size_t i = 0; i < points.size(); ++i)
-                if (std::abs(audio[channel][static_cast<std::size_t>(points[i])] - expected[scenario][channel][i]) > 0.0002)
+            {
+                const auto sample = audio[channel][static_cast<std::size_t>(points[i])];
+                const auto magnitude = std::abs(sample);
+                const auto legacyClipped = magnitude <= 0.9 ? sample
+                    : std::copysign(0.9 + 0.1 * std::tanh((magnitude - 0.9) / 0.1), sample);
+                if (std::abs(legacyClipped - expected[scenario][channel][i]) > 0.0002)
                 {
                     std::cerr << "Reference mismatch: scenario " << scenario << ", channel " << channel
                               << ", sample " << points[i] << ", actual "
                               << audio[channel][static_cast<std::size_t>(points[i])] << '\n';
                     passed = false;
                 }
+            }
     }
     return passed;
 }
@@ -90,6 +100,77 @@ bool referenceTests()
 bool robustnessTests()
 {
     bool passed = true;
+    for (const auto sampleRate : { 44100.0, 48000.0, 96000.0 })
+    for (const auto frequency : { 87.0, 400.0, 958.0, 1279.0 })
+    {
+        std::array<double, 2> energies {}, tails {};
+        for (int setting = 0; setting < 2; ++setting)
+        {
+            SpectralPhaserDSP dsp;
+            dsp.prepare(sampleRate);
+            SpectralPhaserDSP::Parameters p;
+            p.values[SpectralPhaserDSP::feedback] = setting == 0 ? 0.0 : 0.8;
+            p.values[SpectralPhaserDSP::resonance] = 1.0;
+            p.values[SpectralPhaserDSP::mix] = 1.0;
+            p.values[SpectralPhaserDSP::depth] = 0.0;
+            p.values[SpectralPhaserDSP::low] = p.values[SpectralPhaserDSP::high1]
+                                              = p.values[SpectralPhaserDSP::high2] = 1.0;
+            if (frequency == 400.0)
+                p.values[SpectralPhaserDSP::lowFrequency] = p.values[SpectralPhaserDSP::high1Frequency]
+                                                          = p.values[SpectralPhaserDSP::high2Frequency] = 400.0;
+            std::array<float, 240> left {}, right {};
+            for (int block = 0; block < 600; ++block)
+            {
+                for (std::size_t i = 0; i < left.size(); ++i)
+                    left[i] = block < 400 ? static_cast<float>(0.01 * std::sin(
+                        2.0 * 3.14159265358979323846 * frequency
+                        * (block * 240.0 + static_cast<double>(i)) / sampleRate)) : 0.0f;
+                right.fill(0.0f);
+                dsp.process(left.data(), right.data(), static_cast<int>(left.size()), p);
+                for (auto sample : left)
+                {
+                    if (block >= 300 && block < 400) energies[static_cast<std::size_t>(setting)] += sample * sample;
+                    if (block >= 550) tails[static_cast<std::size_t>(setting)] += sample * sample;
+                }
+            }
+        }
+        if (energies[1] > energies[0] * 4.0 || tails[1] > 1.0e-5)
+            std::cerr << "Feedback at " << frequency << " Hz: energy ratio " << energies[1] / energies[0]
+                      << ", tail energy " << tails[1] << '\n';
+        passed &= check(energies[1] <= energies[0] * 4.0, "feedback does not cause excessive level growth");
+        passed &= check(tails[1] <= 1.0e-5, "feedback tail decays after input stops");
+    }
+    {
+        SpectralPhaserDSP dryFeedback, fullFeedback;
+        dryFeedback.prepare(48000.0);
+        fullFeedback.prepare(48000.0);
+        SpectralPhaserDSP::Parameters p;
+        p.values[SpectralPhaserDSP::low] = p.values[SpectralPhaserDSP::high1]
+                                           = p.values[SpectralPhaserDSP::high2] = 0.0;
+        p.values[SpectralPhaserDSP::depth] = 0.0;
+        p.values[SpectralPhaserDSP::mix] = 1.0;
+        std::array<float, 240> a {}, b {}, silentA {}, silentB {};
+        double energy = 0.0, difference = 0.0;
+        for (int block = 0; block < 300; ++block)
+        {
+            for (std::size_t i = 0; i < a.size(); ++i)
+                a[i] = b[i] = static_cast<float>(0.05 * std::sin(2.0 * 3.14159265358979323846
+                                     * 330.0 * (block * 240.0 + static_cast<double>(i)) / 48000.0));
+            silentA.fill(0.0f);
+            silentB.fill(0.0f);
+            p.values[SpectralPhaserDSP::feedback] = 0.0;
+            dryFeedback.process(a.data(), silentA.data(), 240, p);
+            p.values[SpectralPhaserDSP::feedback] = 0.8;
+            fullFeedback.process(b.data(), silentB.data(), 240, p);
+            if (block >= 200)
+                for (std::size_t i = 0; i < a.size(); ++i)
+                {
+                    energy += a[i] * a[i];
+                    difference += (a[i] - b[i]) * (a[i] - b[i]);
+                }
+        }
+        passed &= check(difference > energy * 0.0025, "feedback still changes the phaser sound");
+    }
     for (int shape = 0; shape < 5; ++shape)
     {
         SpectralPhaserDSP dsp;
@@ -106,7 +187,7 @@ bool robustnessTests()
             dsp.process(left.data(), right.data(), static_cast<int>(left.size()), p);
             for (std::size_t i = 0; i < left.size(); ++i)
             {
-                passed &= check(std::isfinite(left[i]) && std::abs(left[i]) <= 1.0f, "finite, bounded output");
+                passed &= check(std::isfinite(left[i]), "phaser output is finite");
                 passed &= check(right[i] == 0.0f, "no cross-channel feedback");
             }
             left.fill(0.0f);
@@ -245,6 +326,25 @@ bool parametricEQTests()
 bool outputLimiterTests()
 {
     bool passed = true;
+    {
+        SpectralPhaserDSP phaser;
+        phaser.prepare(48000.0);
+        SpectralPhaserDSP::Parameters p;
+        p.values[SpectralPhaserDSP::mix] = 0.0;
+        p.values[SpectralPhaserDSP::output] = 1.0;
+        std::array<float, 240> left {}, right {};
+        double peak = 0.0;
+        for (int block = 0; block < 100; ++block)
+        {
+            for (std::size_t i = 0; i < left.size(); ++i)
+                left[i] = right[i] = static_cast<float>(2.0 * std::sin(2.0 * 3.14159265358979323846
+                                                                    * 1000.0 * (block * 240.0 + static_cast<double>(i)) / 48000.0));
+            phaser.process(left.data(), right.data(), static_cast<int>(left.size()), p);
+            if (block >= 50)
+                for (auto sample : left) peak = std::max(peak, std::abs(static_cast<double>(sample)));
+        }
+        passed &= check(peak > 1.8 && peak < 2.2, "phaser sends unclipped audio to the limiter");
+    }
     for (const auto sampleRate : { 44100.0, 48000.0, 96000.0 })
     {
         OutputLimiter limiter;
@@ -364,6 +464,30 @@ bool outputLimiterTests()
             }
     }
     passed &= check(peak > 0.5f, "limiter integration test exercises high output levels");
+    processor.reset();
+    processor.parameters.getParameter("hm2Enabled")->setValueNotifyingHost(1.0f);
+    processor.parameters.getParameter("hm2Drive")->setValueNotifyingHost(1.0f);
+    processor.parameters.getParameter("eqEnabled")->setValueNotifyingHost(1.0f);
+    processor.parameters.getParameter("eq5Gain")->setValueNotifyingHost(1.0f);
+    std::vector<float> limitedLeft, limitedRight;
+    for (int block = 0; block < 100; ++block)
+    {
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+        {
+            const auto t = static_cast<double>(block * audio.getNumSamples() + i);
+            audio.setSample(0, i, static_cast<float>(1.5 * std::sin(t * 0.31) + 0.7 * std::sin(t * 2.1)));
+            audio.setSample(1, i, static_cast<float>(1.2 * std::cos(t * 0.19)));
+        }
+        processor.processBlock(audio, midi);
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+        {
+            limitedLeft.push_back(audio.getSample(0, i));
+            limitedRight.push_back(audio.getSample(1, i));
+        }
+    }
+    passed &= check(truePeak(limitedLeft) <= OutputLimiter::ceiling
+                    && truePeak(limitedRight) <= OutputLimiter::ceiling,
+                    "full plugin chain limits reconstructed peaks on both channels");
     return passed;
 }
 
@@ -380,7 +504,7 @@ bool hm2Tests()
     drive.process(left.data(), right.data(), 256, parameters);
     passed &= check(left == original && right == original, "disabled HM-2 is an exact bypass");
 
-    const auto measure = [](double frequency, double amount, double low, double high)
+    const auto measure = [](double frequency, double amount, double low, double high, double inputLevel = 0.1)
     {
         HM2Drive stage;
         stage.prepare(48000.0);
@@ -392,7 +516,7 @@ bool hm2Tests()
             for (std::size_t i = 0; i < signal.size(); ++i)
             {
                 const auto n = static_cast<double>(block * 256) + static_cast<double>(i);
-                signal[i] = static_cast<float>(0.1 * std::sin(2.0 * 3.14159265358979323846 * frequency * n / 48000.0));
+                signal[i] = static_cast<float>(inputLevel * std::sin(2.0 * 3.14159265358979323846 * frequency * n / 48000.0));
                 silent[i] = 0.0f;
             }
             stage.process(signal.data(), silent.data(), 256, p);
@@ -406,9 +530,12 @@ bool hm2Tests()
         }
         return std::array<double, 3> { energy, difference, silentPeak };
     };
-    const auto clean = measure(440.0, 0.0, 0.5, 0.5);
     const auto driven = measure(440.0, 1.0, 0.5, 0.5);
-    passed &= check(driven[0] > clean[0] * 2.0, "HM-2 drive changes the audio");
+    for (const auto inputLevel : { 0.02, 0.05, 0.1 })
+        for (const auto amount : { 0.65, 1.0 })
+            passed &= check(measure(1000.0, amount, 0.5, 0.5, inputLevel)[0] / (256.0 * 100.0)
+                                < inputLevel * inputLevel * 0.65,
+                            "distortion does not substantially boost a steady input's RMS level");
     passed &= check(driven[2] == 0.0, "HM-2 does not crossfeed channels");
     passed &= check(measure(87.0, 0.0, 1.0, 0.5)[0] > measure(87.0, 0.0, 0.0, 0.5)[0] * 10.0,
                     "HM-2 low control boosts and cuts low frequencies");
@@ -451,8 +578,45 @@ bool hm2Tests()
     passed &= check(std::abs(highDriveHarmonics[1]) < 0.001,
                     "HM-2 DC blocker removes saturation offset");
     for (const auto inputLevel : { 0.02, 0.05, 0.1 })
-        passed &= check(harmonicRatio(0.65, inputLevel)[0] > 0.1,
-                        "default HM-2 drive adds substantial harmonics at typical input levels");
+        passed &= check(harmonicRatio(0.65, inputLevel)[0] > 0.2,
+                        "default distortion adds strong harmonics at typical input levels");
+
+    const auto pluginDistortion = [](bool enabled)
+    {
+        SpectralPhaserAudioProcessor processor;
+        processor.parameters.getParameter("mix")->setValueNotifyingHost(0.0f);
+        processor.parameters.getParameter("hm2Enabled")->setValueNotifyingHost(enabled ? 1.0f : 0.0f);
+        processor.prepareToPlay(48000.0, 240);
+        juce::AudioBuffer<float> buffer(2, 240);
+        juce::MidiBuffer midi;
+        double energy = 0.0, fundamentalSin = 0.0, fundamentalCos = 0.0, thirdSin = 0.0, thirdCos = 0.0;
+        constexpr double omega = 2.0 * 3.14159265358979323846 * 1000.0 / 48000.0;
+        for (int block = 0; block < 200; ++block)
+        {
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                buffer.setSample(0, i, static_cast<float>(0.05 * std::sin(omega * (block * 240 + i))));
+            buffer.copyFrom(1, 0, buffer, 0, 0, buffer.getNumSamples());
+            processor.processBlock(buffer, midi);
+            if (block >= 100)
+                for (int i = 0; i < buffer.getNumSamples(); ++i)
+                {
+                    const auto value = static_cast<double>(buffer.getSample(0, i));
+                    const auto phase = omega * (block * 240 + i);
+                    energy += value * value;
+                    fundamentalSin += value * std::sin(phase);
+                    fundamentalCos += value * std::cos(phase);
+                    thirdSin += value * std::sin(3.0 * phase);
+                    thirdCos += value * std::cos(3.0 * phase);
+                }
+        }
+        return std::array<double, 2> { energy, std::hypot(thirdSin, thirdCos) / std::hypot(fundamentalSin, fundamentalCos) };
+    };
+    const auto cleanPlugin = pluginDistortion(false);
+    const auto distortedPlugin = pluginDistortion(true);
+    passed &= check(distortedPlugin[1] > 0.2 && cleanPlugin[1] < 0.01,
+                    "distortion remains audible at the plugin output");
+    passed &= check(distortedPlugin[0] < cleanPlugin[0] * 1.35,
+                    "enabling distortion does not substantially increase output RMS");
 
     for (const auto sampleRate : { 44100.0, 48000.0, 96000.0 })
     {
@@ -724,6 +888,7 @@ bool interfaceTests()
 
         juce::Slider* rateSlider = nullptr;
         juce::TextButton* advancedButton = nullptr;
+        juce::TextButton* distortionButton = nullptr;
         EQDisplay* eq = nullptr;
         ParametricEQDisplay* parametricEq = nullptr;
         juce::TextButton* phaserView = nullptr;
@@ -737,18 +902,19 @@ bool interfaceTests()
             if (auto* slider = dynamic_cast<juce::Slider*>(child))
             {
                 if (slider->getName() == "Rate") rateSlider = slider;
-                if (slider->getName() == "HM-2 Drive") hm2Drive = slider;
+                if (slider->getName() == "Distortion Drive") hm2Drive = slider;
             }
             if (auto* button = dynamic_cast<juce::TextButton*>(child))
             {
-                advancedButton = button;
+                if (button->getButtonText() == "ADVANCED  +") advancedButton = button;
+                if (button->getButtonText() == "DISTORTION  +") distortionButton = button;
                 if (button->getButtonText() == "PHASER") phaserView = button;
                 if (button->getButtonText() == "8-BAND EQ") eqView = button;
             }
             if (auto* button = dynamic_cast<juce::ToggleButton*>(child))
             {
                 if (button->getButtonText() == "EQ ON") eqEnabled = button;
-                if (button->getButtonText() == "HM-2 DRIVE") hm2Enabled = button;
+                if (button->getButtonText() == "DISTORTION ON") hm2Enabled = button;
             }
             if (auto* display = dynamic_cast<EQDisplay*>(child))
                 eq = display;
@@ -759,19 +925,47 @@ bool interfaceTests()
         }
         passed &= check(rateSlider != nullptr && advancedButton != nullptr && eq != nullptr
                         && spectrogram != nullptr && parametricEq != nullptr && phaserView != nullptr
-                        && eqView != nullptr && eqEnabled != nullptr && hm2Enabled != nullptr && hm2Drive != nullptr,
+                        && eqView != nullptr && eqEnabled != nullptr && hm2Enabled != nullptr && hm2Drive != nullptr
+                        && distortionButton != nullptr,
                         "interface controls exist");
         if (rateSlider == nullptr || advancedButton == nullptr || eq == nullptr || spectrogram == nullptr
             || parametricEq == nullptr || phaserView == nullptr || eqView == nullptr || eqEnabled == nullptr
-            || hm2Enabled == nullptr || hm2Drive == nullptr) return false;
+            || hm2Enabled == nullptr || hm2Drive == nullptr || distortionButton == nullptr) return false;
+        passed &= check(!hm2Enabled->isVisible() && !hm2Drive->isVisible() && spectrogram->isVisible(),
+                        "distortion controls are initially collapsed");
+        distortionButton->onClick();
         passed &= check(hm2Enabled->isVisible() && editor->getLocalBounds().contains(hm2Enabled->getBounds())
-                        && editor->getLocalBounds().contains(hm2Drive->getBounds()), "HM-2 controls fit the editor");
+                        && hm2Drive->isVisible() && editor->getLocalBounds().contains(hm2Drive->getBounds())
+                        && !spectrogram->isVisible(), "distortion controls fit the expanded panel");
+        std::array<juce::Slider*, 3> distortionControls {};
+        constexpr std::array<const char*, 3> distortionNames { "Distortion Drive", "Distortion Low", "Distortion High" };
+        for (auto* child : editor->getChildren())
+            if (auto* slider = dynamic_cast<juce::Slider*>(child))
+                for (std::size_t i = 0; i < distortionNames.size(); ++i)
+                    if (slider->getName() == distortionNames[i]) distortionControls[i] = slider;
+        for (std::size_t i = 0; i < distortionControls.size(); ++i)
+        {
+            const auto* control = distortionControls[i];
+            passed &= check(control != nullptr && control->isVisible() && !control->getBounds().isEmpty()
+                            && spectrogram->getBounds().contains(control->getBounds())
+                            && !hm2Enabled->getBounds().intersects(control->getBounds()),
+                            "distortion controls are accessible within the panel");
+            if (control != nullptr)
+                for (std::size_t j = 0; j < i; ++j)
+                    if (distortionControls[j] != nullptr)
+                        passed &= check(!control->getBounds().intersects(distortionControls[j]->getBounds()),
+                                        "distortion controls do not overlap");
+        }
         hm2Drive->setValue(0.8, juce::sendNotificationSync);
         hm2Enabled->setToggleState(true, juce::sendNotificationSync);
         passed &= check(processor.parameters.getRawParameterValue("hm2Enabled")->load() > 0.5f
                         && std::abs(processor.parameters.getRawParameterValue("hm2Drive")->load() - 0.8f) < 1.0e-5f,
                         "HM-2 controls update host parameters");
+        passed &= check(distortionButton->getToggleState(), "distortion button reflects enabled state");
         hm2Enabled->setToggleState(false, juce::sendNotificationSync);
+        distortionButton->onClick();
+        passed &= check(!hm2Enabled->isVisible() && !hm2Drive->isVisible() && spectrogram->isVisible(),
+                        "collapsing distortion restores the spectrum");
         phaserView->onClick();
         passed &= check(eq->isVisible() && !parametricEq->isVisible(), "phaser view can be selected");
         eqView->onClick();
@@ -845,6 +1039,11 @@ bool interfaceTests()
                         "closing advanced panel restores the spectrogram");
         for (auto* control : advancedControls)
             passed &= check(control != nullptr && !control->isVisible(), "advanced controls are hidden when closed");
+        distortionButton->onClick();
+        advancedButton->onClick();
+        passed &= check(!hm2Drive->isVisible() && advancedControls[0] != nullptr && advancedControls[0]->isVisible(),
+                        "switching panels hides distortion and opens advanced controls");
+        advancedButton->onClick();
 
         const auto plot = eq->getLocalBounds().toFloat().reduced(20.0f).withTrimmedTop(28.0f).withTrimmedBottom(15.0f);
         const auto x = plot.getX() + std::log(87.0f / 20.0f) / std::log(1000.0f) * plot.getWidth();
