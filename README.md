@@ -19,8 +19,8 @@ operating system or host. The current DSP build has not yet been tested in a DAW
 
 The interface combines pastel pink, surf green and sonic blue with iridescent
 gradients, a cassette-inspired EQ frame, a CRT-style television frame,
-VHS-inspired scanlines and a luminous, audio-driven spectrogram. The reels,
-television dial and grille are decorative.
+VHS-inspired scanlines and a luminous, audio-driven spectrogram. The reels
+and television grille are decorative.
 Tooltips use the same light pastel palette.
 
 - **Rate**, **Depth** and **Mix** are the three main controls. Their arcs show
@@ -40,6 +40,9 @@ Tooltips use the same light pastel palette.
   bands by dragging their base frequency and intensity. The curve shows their
   combined *base peaking EQ*, not the full live response. Small markers show
   the LFO-modulated target frequencies for left and right channels.
+- Both EQ views and the spectrogram show a logarithmic 20 Hz–20 kHz frequency
+  scale. The labeled markers provide reference points without crowding the
+  higher frequencies.
 - The **LFO L/R** meter shows the actual all-pass LFO value for each channel
   while audio is being processed (green for left, pink for right). Set Depth
   and Sweep above zero to hear frequency modulation; Rate and Shape affect
@@ -50,7 +53,7 @@ Tooltips use the same light pastel palette.
 - The output spectrogram shows a scrolling FFT of the processed stereo signal,
   with frequency left to right and the newest audio at the top. Colour intensity
   represents energy from both channels; silence produces no bright trace.
-- The **IN** and **OUT** meters show left and right sample-peak levels on a
+- The centered preamp-style **IN** and **OUT** meters show left and right sample-peak levels on a
   -60 to 0 dBFS scale, before processing and after the limiter respectively.
   **GR** shows the limiter's gain reduction in dB.
 - **Shape** and **Sync** are always available. **Advanced** replaces the
