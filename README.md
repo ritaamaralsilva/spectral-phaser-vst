@@ -41,6 +41,9 @@ subtle VHS-inspired scanlines and a luminous spectrogram.
   while audio is being processed (green for left, pink for right). Set Depth
   and Sweep above zero to hear frequency modulation; Rate and Shape affect
   its movement. This meter is not a transport-phase indicator.
+- **Stereo Width** in Advanced controls both the LFO phase offset and gentle
+  LFO-driven panning of the wet signal. Depth also controls the panning amount;
+  Width or Depth at zero disables it. The dry signal is not panned.
 - The output spectrogram shows a scrolling FFT of the processed stereo signal,
   with frequency left to right and the newest audio at the top. Colour intensity
   represents energy from both channels; silence produces no bright trace.
@@ -133,6 +136,21 @@ The same commands work in the Windows Native Tools Command Prompt. The VS Code
 workspace settings use `build/native` and a CMake-generated compilation
 database for IntelliSense.
 
+### Measuring CPU and aliasing
+
+- For CPU, use the DAW's real-time performance meter. Compare playback of the
+  same project and loop with the plugin bypassed and active at the same sample
+  rate and buffer size. Repeat with multiple instances and distortion on and
+  off; watch peak load and audio dropouts, not just average process CPU.
+- For a practical aliasing check, use a 48 kHz session with a clean 5 kHz sine
+  at a low level, Mix at zero, EQ off and Output at unity. Record the output
+  with distortion off and on, then compare their spectra using a Hann-windowed
+  FFT. In the distortion-on recording, components around 23 kHz and 13 kHz
+  can be aliases of the fifth and seventh harmonics, respectively. Compare
+  their levels in dBc relative to the 5 kHz fundamental. Check that the input
+  oscillator and other processing do not already produce those components.
+  This is a diagnostic example, not a complete aliasing measurement.
+
 ## Architecture and behavior
 
 `PluginProcessor` defines the parameters, APVTS state and host integration;
@@ -174,7 +192,10 @@ smoothed with a 20 ms time constant and coefficients with 12 ms; coefficient
 targets are updated every four samples. The feedback loop is attenuated according
 to the maximum combined boost of the three bands to reduce runaway resonance;
 the Feedback control still adjusts its strength. This changes the sound of
-existing sessions with feedback enabled. The equal-power mix passes through the
+existing sessions with feedback enabled. A smoothed all-pass LFO also moves the
+wet signal between channels, scaled by Depth and Stereo Width and normalized
+for stereo power; it is outside the feedback loop. Existing sessions with
+nonzero Width and Depth will sound different. The equal-power mix passes through the
 DC blocker and output gain even at Mix = 0, so that setting is not
 an exact bypass. When enabled, the pre-EQ also affects the signal at Mix = 0.
 The pre-EQ is bypassed by default, including when an older session is loaded.
@@ -238,7 +259,8 @@ flowchart TB
     AP4 --> High2["HIGH 2 peaking"]
     High2 --> AP5["All-pass 5"]
     AP5 --> AP6["All-pass 6"]
-    AP6 -->|"Wet"| Mix
+    AP6 --> Pan["LFO stereo movement<br/>wet only"]
+    Pan -->|"Wet"| Mix
     AP6 --> Feedback["tanh feedback<br/>one-sample delay"]
     Feedback -->|"Band-gain-compensated feedback"| Sum
     Mix --> DC["DC blocker"]
@@ -248,6 +270,7 @@ flowchart TB
 
     LFO["LOW, HIGH 1, HIGH 2<br/>and ALL-PASS LFOs"]
     LFO -.->|"Modulation"| Low
+    LFO -.->|"Stereo movement"| Pan
     LFO -.->|"Modulation"| High1
     LFO -.->|"Modulation"| High2
     LFO -.->|"Modulation"| AP1
