@@ -180,7 +180,7 @@ void SpectralPhaserDSP::process(float* left, float* right, int numSamples, const
             feedbackHeadroom = std::min(safeHeadroom,
                                         feedbackHeadroom + (safeHeadroom - feedbackHeadroom) * coefficientSmoothing * 4.0);
         }
-        const auto feedbackAmount = 0.6 * (c[feedback] / 0.8) * feedbackHeadroom;
+        const auto feedbackAmount = 0.72 * (c[feedback] / 0.8) * feedbackHeadroom;
         const auto modulationDepth = c[depth] * c[sweep];
 
         for (std::size_t channelIndex = 0; channelIndex < channels.size(); ++channelIndex)
