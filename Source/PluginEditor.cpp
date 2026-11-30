@@ -23,9 +23,6 @@ HolographicLookAndFeel::HolographicLookAndFeel()
     setColour(juce::TextButton::buttonOnColourId, PastelTheme::surfGreen);
     setColour(juce::TextButton::textColourOffId, PastelTheme::ink);
     setColour(juce::TextButton::textColourOnId, PastelTheme::ink);
-    setColour(juce::TooltipWindow::backgroundColourId, juce::Colour(0xfffff4fa));
-    setColour(juce::TooltipWindow::textColourId, PastelTheme::ink);
-    setColour(juce::TooltipWindow::outlineColourId, juce::Colour(0xffbb91b8));
 }
 
 void HolographicLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -93,7 +90,6 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
         control.slider.setSliderStyle(rotary ? juce::Slider::RotaryHorizontalVerticalDrag : juce::Slider::LinearHorizontal);
         control.slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         control.slider.setName(parameter.name);
-        control.slider.setTooltip(parameter.name);
         addAndMakeVisible(control.slider);
         control.attachment = std::make_unique<SliderAttachment>(owner.parameters, parameter.id, control.slider);
     };
@@ -120,7 +116,6 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
         control.slider.setSliderStyle(juce::Slider::LinearHorizontal);
         control.slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         control.slider.setName(parameter.name);
-        control.slider.setTooltip(parameter.name);
         addAndMakeVisible(control.slider);
         control.attachment = std::make_unique<SliderAttachment>(owner.parameters, parameter.id, control.slider);
         control.label.setVisible(false);
@@ -135,8 +130,6 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
         const auto enabled = hm2EnabledButton.getToggleState();
         const auto opacity = enabled ? 1.0f : 0.55f;
         distortionButton.setToggleState(enabled, juce::dontSendNotification);
-        distortionButton.setTooltip(enabled ? "Distortion is on; show or hide its controls"
-                                            : "Distortion is off; show or hide its controls");
         for (auto& control : hm2Controls)
         {
             control.slider.setAlpha(opacity);
@@ -181,7 +174,6 @@ SpectralPhaserAudioProcessorEditor::SpectralPhaserAudioProcessorEditor(SpectralP
         selectPanel(currentPanel == Panel::distortion ? Panel::spectrum : Panel::distortion);
     };
     addAndMakeVisible(advancedButton);
-    advancedButton.setTooltip("Switch between the spectrogram and advanced controls");
     advancedButton.onClick = [this]
     {
         selectPanel(currentPanel == Panel::advanced ? Panel::spectrum : Panel::advanced);

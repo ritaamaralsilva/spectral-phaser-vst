@@ -21,7 +21,6 @@ The interface combines pastel pink, surf green and sonic blue with iridescent
 gradients, a cassette-inspired EQ frame, a CRT-style television frame,
 VHS-inspired scanlines and a luminous, audio-driven spectrogram. The reels
 and television grille are decorative.
-Tooltips use the same light pastel palette.
 
 - **Rate**, **Depth** and **Mix** are the three main controls. Their arcs show
   their position between minimum and maximum without displaying numbers.

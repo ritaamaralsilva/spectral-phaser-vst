@@ -4,7 +4,7 @@
 
 #include <juce_dsp/juce_dsp.h>
 
-class LevelMeters final : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+class LevelMeters final : public juce::Component, private juce::Timer
 {
 public:
     explicit LevelMeters(SpectralPhaserAudioProcessor& processor);
@@ -43,7 +43,7 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Spectrogram)
 };
 
-class EQDisplay final : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+class EQDisplay final : public juce::Component, private juce::Timer
 {
 public:
     explicit EQDisplay(SpectralPhaserAudioProcessor& processor);
@@ -70,7 +70,7 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EQDisplay)
 };
 
-class ParametricEQDisplay final : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+class ParametricEQDisplay final : public juce::Component, private juce::Timer
 {
 public:
     explicit ParametricEQDisplay(SpectralPhaserAudioProcessor& processor);

@@ -146,7 +146,7 @@ void drawLfoMeter(juce::Graphics& g, const SpectralPhaserAudioProcessor& owner, 
 LevelMeters::LevelMeters(SpectralPhaserAudioProcessor& processor) : owner(processor)
 {
     setName("Input and output meters");
-    setTooltip("Stereo sample peaks: -60 to 0 dBFS. GR shows limiter gain reduction in dB.");
+    setHelpText("Stereo sample peaks: -60 to 0 dBFS. GR shows limiter gain reduction in dB.");
     for (auto& peak : owner.inputPeaks) peak.store(0.0f);
     for (auto& peak : owner.outputPeaks) peak.store(0.0f);
     owner.gainReduction.store(0.0f);
@@ -347,7 +347,7 @@ EQDisplay::EQDisplay(SpectralPhaserAudioProcessor& processor) : owner(processor)
         jassert(frequencies[i] != nullptr && gains[i] != nullptr);
     }
     setWantsKeyboardFocus(true);
-    setTooltip("Drag a band to change its base frequency and intensity. Arrow keys adjust the selected band.");
+    setHelpText("Drag a band to change its base frequency and intensity. Arrow keys adjust the selected band.");
     startTimerHz(30);
 }
 
@@ -511,7 +511,7 @@ ParametricEQDisplay::ParametricEQDisplay(SpectralPhaserAudioProcessor& processor
         jassert(frequencies[i] != nullptr && gains[i] != nullptr && qs[i] != nullptr);
     }
     setWantsKeyboardFocus(true);
-    setTooltip("Drag a band to adjust frequency and gain. Use the mouse wheel to change Q.");
+    setHelpText("Drag a band to adjust frequency and gain. Use the mouse wheel to change Q.");
     startTimerHz(30);
 }
 

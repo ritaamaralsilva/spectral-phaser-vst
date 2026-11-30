@@ -927,15 +927,19 @@ bool interfaceTests()
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
         passed &= check(processor.spectrumEnabled.load(), "editor enables output analysis");
-        juce::Image tooltipImage(juce::Image::ARGB, 250, 60, true);
-        juce::Graphics tooltipGraphics(tooltipImage);
-        editor->getLookAndFeel().drawTooltip(tooltipGraphics, "Drag a band to adjust the EQ", 250, 60);
-        const auto tooltipBackground = tooltipImage.getPixelAt(20, 10);
-        const auto tooltipText = editor->getLookAndFeel().findColour(juce::TooltipWindow::textColourId);
-        passed &= check(tooltipBackground.getPerceivedBrightness() > 0.8f
-                        && tooltipBackground.getRed() > tooltipBackground.getGreen()
-                        && tooltipBackground.getPerceivedBrightness() - tooltipText.getPerceivedBrightness() > 0.5f,
-                        "tooltips use a light pastel background and legible text");
+        const auto hasNoTooltips = [&editor]
+        {
+            for (auto* child : editor->getChildren())
+            {
+                if (dynamic_cast<juce::TooltipWindow*>(child) != nullptr)
+                    return false;
+                if (auto* client = dynamic_cast<juce::TooltipClient*>(child))
+                    if (client->getTooltip().isNotEmpty())
+                        return false;
+            }
+            return true;
+        };
+        passed &= check(hasNoTooltips(), "editor does not show instructional tooltips");
         LevelMeters* meters = nullptr;
         for (auto* child : editor->getChildren())
             if (auto* component = dynamic_cast<LevelMeters*>(child)) meters = component;
@@ -1079,6 +1083,7 @@ bool interfaceTests()
         }
         hm2Drive->setValue(0.8, juce::sendNotificationSync);
         hm2Enabled->setToggleState(true, juce::sendNotificationSync);
+        passed &= check(hasNoTooltips(), "enabling distortion does not add tooltips");
         passed &= check(processor.parameters.getRawParameterValue("hm2Enabled")->load() > 0.5f
                         && std::abs(processor.parameters.getRawParameterValue("hm2Drive")->load() - 0.8f) < 1.0e-5f,
                         "HM-2 controls update host parameters");

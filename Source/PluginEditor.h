@@ -35,7 +35,6 @@ private:
     };
 
     HolographicLookAndFeel lookAndFeel;
-    juce::TooltipWindow tooltipWindow { this, 700 };
     std::array<Control, 3> primary;
     std::array<Control, 8> advanced;
     std::array<Control, 3> hm2Controls;
