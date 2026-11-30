@@ -23,6 +23,9 @@ HolographicLookAndFeel::HolographicLookAndFeel()
     setColour(juce::TextButton::buttonOnColourId, PastelTheme::surfGreen);
     setColour(juce::TextButton::textColourOffId, PastelTheme::ink);
     setColour(juce::TextButton::textColourOnId, PastelTheme::ink);
+    setColour(juce::TooltipWindow::backgroundColourId, juce::Colour(0xfffff4fa));
+    setColour(juce::TooltipWindow::textColourId, PastelTheme::ink);
+    setColour(juce::TooltipWindow::outlineColourId, juce::Colour(0xffbb91b8));
 }
 
 void HolographicLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -41,17 +44,26 @@ void HolographicLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, i
     g.strokePath(track, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     juce::Path active;
     active.addCentredArc(centre.x, centre.y, radius, radius, 0.0f, startAngle, angle, true);
-    g.setColour(accent.withAlpha(0.35f));
-    g.strokePath(active, juce::PathStrokeType(13.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour(accent);
+    g.setColour(accent.withAlpha(0.16f));
+    g.strokePath(active, juce::PathStrokeType(18.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour(accent.withAlpha(0.50f));
+    g.strokePath(active, juce::PathStrokeType(10.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    juce::ColourGradient arcGradient(PastelTheme::pink, area.getTopLeft(),
+                                     PastelTheme::sonicBlue, area.getBottomRight(), false);
+    arcGradient.addColour(0.5, PastelTheme::surfGreen);
+    g.setGradientFill(arcGradient);
     g.strokePath(active, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     const auto face = juce::Rectangle<float>(centre.x - radius * 0.70f, centre.y - radius * 0.70f,
                                               radius * 1.4f, radius * 1.4f);
     juce::ColourGradient gradient(juce::Colour(0xfffffbfd), face.getTopLeft(),
-                                  juce::Colour(0xffddc9df), face.getBottomRight(), false);
+                                  juce::Colour(0xffc7dce9), face.getBottomRight(), false);
+    gradient.addColour(0.36, juce::Colour(0xffffe0f1));
+    gradient.addColour(0.72, juce::Colour(0xffd5ecdf));
     g.setGradientFill(gradient);
     g.fillEllipse(face);
+    g.setColour(juce::Colours::white.withAlpha(0.55f));
+    g.drawEllipse(face.reduced(3.0f), 1.0f);
     g.setColour(juce::Colour(0xffa48aa9));
     g.drawEllipse(face, 1.0f);
     const auto marker = centre.getPointOnCircumference(radius * 0.53f, angle);
@@ -205,16 +217,29 @@ SpectralPhaserAudioProcessorEditor::~SpectralPhaserAudioProcessorEditor()
 void SpectralPhaserAudioProcessorEditor::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    juce::ColourGradient background(juce::Colour(0xffffe4f0), 0.0f, 0.0f,
-                                    juce::Colour(0xffc7e9ee), bounds.getRight(), bounds.getBottom(), false);
-    background.addColour(0.55, juce::Colour(0xffe6dff4));
+    juce::ColourGradient background(juce::Colour(0xffffe1f1), 0.0f, 0.0f,
+                                    juce::Colour(0xffbfe9e8), bounds.getRight(), bounds.getBottom(), false);
+    background.addColour(0.3, juce::Colour(0xfff4ddf5));
+    background.addColour(0.6, juce::Colour(0xffdbe5fa));
+    background.addColour(0.82, juce::Colour(0xffe5f4ed));
     g.setGradientFill(background);
     g.fillAll();
+    juce::ColourGradient shine(juce::Colours::white.withAlpha(0.5f),
+                               bounds.getWidth() * 0.28f, 0.0f,
+                               juce::Colours::white.withAlpha(0.0f),
+                               bounds.getWidth() * 0.65f, bounds.getHeight() * 0.55f, true);
+    g.setGradientFill(shine);
+    g.fillRect(bounds);
     g.setColour(juce::Colour(0x0d694768));
     for (int line = 0; line < getHeight(); line += 4)
         g.drawHorizontalLine(line, 0.0f, bounds.getRight());
-    g.setColour(juce::Colour(0x77ffffff));
-    g.drawRoundedRectangle(bounds.reduced(10.0f), 12.0f, 1.0f);
+    juce::ColourGradient rim(PastelTheme::pink, bounds.getTopLeft(),
+                             PastelTheme::sonicBlue, bounds.getBottomRight(), false);
+    rim.addColour(0.5, PastelTheme::surfGreen);
+    g.setGradientFill(rim);
+    g.drawRoundedRectangle(bounds.reduced(10.0f), 12.0f, 1.5f);
+    g.setColour(juce::Colours::white.withAlpha(0.7f));
+    g.drawRoundedRectangle(bounds.reduced(12.0f), 10.0f, 0.7f);
     g.setColour(PastelTheme::ink);
     g.setFont(juce::FontOptions(27.0f, juce::Font::bold));
     g.drawText("SPECTRAL PHASER", 28, 17, 440, 32, juce::Justification::centredLeft);
@@ -231,7 +256,10 @@ void SpectralPhaserAudioProcessorEditor::paint(juce::Graphics& g)
     g.fillRect(getWidth() - 81, 53, 48, 3);
     if (currentPanel != Panel::spectrum)
     {
-        g.setColour(juce::Colour(0x99fff5fa));
+        juce::ColourGradient panel(juce::Colour(0xd9fff5fb), panelBounds.toFloat().getTopLeft(),
+                                    juce::Colour(0xc9d8f4ef), panelBounds.toFloat().getBottomRight(), false);
+        panel.addColour(0.5, juce::Colour(0xd9eee5fa));
+        g.setGradientFill(panel);
         g.fillRoundedRectangle(panelBounds.toFloat(), 10.0f);
         g.setColour(juce::Colour(0xffba9fb8));
         g.drawRoundedRectangle(panelBounds.toFloat().reduced(0.5f), 10.0f, 1.0f);
