@@ -14,6 +14,10 @@ constexpr double pi = 3.14159265358979323846;
 const std::array<juce::Colour, 3> bandColours {
     PastelTheme::surfGreen, PastelTheme::sonicBlue, PastelTheme::pink
 };
+const std::array<juce::Colour, 5> spectrumColours {
+    juce::Colour(0xffff6ab9), juce::Colour(0xffcf82ff), juce::Colour(0xff69dfff),
+    juce::Colour(0xff87f9d4), juce::Colour(0xff9caeff)
+};
 
 float frequencyForX(float x)
 {
@@ -48,10 +52,48 @@ double bandResponse(double frequency, double centre, double q, double gain, doub
 
 void drawPanel(juce::Graphics& g, juce::Rectangle<float> area)
 {
-    g.setColour(PastelTheme::screen);
+    juce::ColourGradient surface(juce::Colour(0xff302341), area.getTopLeft(),
+                                  PastelTheme::screen, area.getBottomRight(), false);
+    surface.addColour(0.55, juce::Colour(0xff27243e));
+    g.setGradientFill(surface);
     g.fillRoundedRectangle(area, 12.0f);
-    g.setColour(juce::Colour(0xffa782a9));
+    juce::ColourGradient rim(PastelTheme::pink.withAlpha(0.8f), area.getTopLeft(),
+                             PastelTheme::sonicBlue.withAlpha(0.8f), area.getBottomRight(), false);
+    rim.addColour(0.5, PastelTheme::surfGreen.withAlpha(0.8f));
+    g.setGradientFill(rim);
     g.drawRoundedRectangle(area.reduced(0.5f), 12.0f, 1.2f);
+}
+
+void drawVhsCasing(juce::Graphics& g, juce::Rectangle<float> area, float radius)
+{
+    juce::ColourGradient casing(juce::Colour(0xffffd6e9), area.getTopLeft(),
+                                juce::Colour(0xff9ecddb), area.getBottomRight(), false);
+    casing.addColour(0.45, juce::Colour(0xffdfd1ec));
+    casing.addColour(0.75, juce::Colour(0xffb7e5d6));
+    g.setGradientFill(casing);
+    g.fillRoundedRectangle(area.reduced(0.5f), radius);
+    g.setColour(juce::Colour(0xffa881a8));
+    g.drawRoundedRectangle(area.reduced(0.5f), radius, 1.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.7f));
+    g.drawRoundedRectangle(area.reduced(2.5f), radius - 2.0f, 1.0f);
+}
+
+void drawEQPanel(juce::Graphics& g, juce::Rectangle<float> area)
+{
+    drawVhsCasing(g, area, 12.0f);
+    drawPanel(g, area.reduced(7.0f));
+
+    const auto reelY = area.getCentreY() + 10.0f;
+    for (const auto proportion : { 0.32f, 0.68f })
+    {
+        const auto reelX = area.getX() + area.getWidth() * proportion;
+        g.setColour(PastelTheme::screenMuted.withAlpha(0.12f));
+        g.drawEllipse(reelX - 36.0f, reelY - 36.0f, 72.0f, 72.0f, 1.0f);
+        g.drawEllipse(reelX - 15.0f, reelY - 15.0f, 30.0f, 30.0f, 1.0f);
+        g.setColour(PastelTheme::screenMuted.withAlpha(0.07f));
+        g.drawLine(reelX - 34.0f, reelY, reelX + 34.0f, reelY, 1.0f);
+        g.drawLine(reelX, reelY - 34.0f, reelX, reelY + 34.0f, 1.0f);
+    }
 }
 
 void drawLfoMeter(juce::Graphics& g, const SpectralPhaserAudioProcessor& owner, int width)
@@ -191,11 +233,12 @@ void Spectrogram::addSpectrumRow()
         const auto db = juce::Decibels::gainToDecibels(magnitude, -90.0f);
         const auto intensity = juce::jlimit(0.0f, 1.0f, (db + 90.0f) / 78.0f);
         const auto position = static_cast<float>(x) / static_cast<float>(imageWidth - 1);
-        const auto hue = position < 0.5f
-                       ? PastelTheme::pink.interpolatedWith(PastelTheme::surfGreen, position * 2.0f)
-                       : PastelTheme::surfGreen.interpolatedWith(PastelTheme::sonicBlue, (position - 0.5f) * 2.0f);
-        auto colour = PastelTheme::screen.interpolatedWith(hue, std::sqrt(intensity));
-        colour = colour.interpolatedWith(juce::Colour(0xfffff7ff), intensity * intensity * 0.5f);
+        const auto palettePosition = position * static_cast<float>(spectrumColours.size() - 1);
+        const auto index = std::min(static_cast<std::size_t>(palettePosition), spectrumColours.size() - 2);
+        const auto hue = spectrumColours[index].interpolatedWith(spectrumColours[index + 1],
+                                                                 palettePosition - static_cast<float>(index));
+        auto colour = PastelTheme::screen.interpolatedWith(hue, std::pow(intensity, 0.65f));
+        colour = colour.interpolatedWith(juce::Colour(0xfffff8ff), std::pow(intensity, 2.0f) * 0.6f);
         pixels.setPixelColour(x, 0, colour);
     }
 }
@@ -203,20 +246,72 @@ void Spectrogram::addSpectrumRow()
 void Spectrogram::paint(juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat();
-    drawPanel(g, area);
-    auto content = getLocalBounds().reduced(16);
+    drawVhsCasing(g, area, 18.0f);
+
+    auto interior = getLocalBounds().reduced(9);
+    auto side = interior.removeFromRight(72).reduced(5, 6);
+    auto face = interior.reduced(3);
+    juce::ColourGradient surround(juce::Colour(0xff65526e), face.toFloat().getTopLeft(),
+                                  juce::Colour(0xff32273f), face.toFloat().getBottomRight(), false);
+    g.setGradientFill(surround);
+    g.fillRoundedRectangle(face.toFloat(), 16.0f);
+    g.setColour(juce::Colour(0xffc7a6c5));
+    g.drawRoundedRectangle(face.toFloat().reduced(1.0f), 15.0f, 1.0f);
+    auto content = face.reduced(12, 9);
+    g.setColour(PastelTheme::screen);
+    g.fillRoundedRectangle(content.toFloat(), 11.0f);
+    content.reduce(7, 4);
     g.setColour(PastelTheme::screenText);
-    g.setFont(12.0f);
-    g.drawText("OUTPUT SPECTROGRAM", content.removeFromTop(20), juce::Justification::centredLeft);
+    g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+    auto header = content.removeFromTop(20);
+    g.drawText("OUTPUT SPECTROGRAM", header.removeFromLeft(260), juce::Justification::centredLeft);
+    g.setColour(PastelTheme::surfGreen);
+    g.setFont(10.0f);
+    g.drawText("LIVE  /  STEREO", header, juce::Justification::centredRight);
     auto footer = content.removeFromBottom(18);
     g.setColour(PastelTheme::screenMuted);
     g.drawText("20 Hz", footer.removeFromLeft(60), juce::Justification::centredLeft);
     g.drawText("20 kHz", footer.removeFromRight(60), juce::Justification::centredRight);
     g.drawText("NEWEST AT TOP  /  L + R ENERGY", footer, juce::Justification::centred);
-    g.drawImage(image, content.toFloat());
-    g.setColour(juce::Colour(0x160b0615));
-    for (int y = content.getY(); y < content.getBottom(); y += 4)
-        g.drawHorizontalLine(y, static_cast<float>(content.getX()), static_cast<float>(content.getRight()));
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        juce::Path screenShape;
+        screenShape.addRoundedRectangle(content.toFloat(), 8.0f);
+        g.reduceClipRegion(screenShape);
+        g.drawImage(image, content.toFloat());
+        g.setColour(juce::Colour(0x1e0b0615));
+        for (int y = content.getY(); y < content.getBottom(); y += 4)
+            g.drawHorizontalLine(y, static_cast<float>(content.getX()), static_cast<float>(content.getRight()));
+    }
+    juce::ColourGradient imageRim(PastelTheme::pink.withAlpha(0.75f), content.toFloat().getTopLeft(),
+                                  PastelTheme::sonicBlue.withAlpha(0.75f), content.toFloat().getBottomRight(), false);
+    imageRim.addColour(0.5, PastelTheme::surfGreen.withAlpha(0.75f));
+    g.setGradientFill(imageRim);
+    g.drawRoundedRectangle(content.toFloat().reduced(0.5f), 8.0f, 1.0f);
+
+    g.setColour(PastelTheme::ink);
+    g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+    g.drawText("VHS", side.removeFromTop(26), juce::Justification::centred);
+    g.setFont(9.0f);
+    g.drawText("HI-FI", side.removeFromTop(16), juce::Justification::centred);
+    side.removeFromTop(18);
+    auto dial = side.removeFromTop(48).toFloat().reduced(8.0f, 3.0f);
+    dial = dial.withSizeKeepingCentre(38.0f, 38.0f);
+    juce::ColourGradient dialGradient(juce::Colour(0xfffff8fc), dial.getTopLeft(),
+                                     juce::Colour(0xffae9cb9), dial.getBottomRight(), false);
+    g.setGradientFill(dialGradient);
+    g.fillEllipse(dial);
+    g.setColour(juce::Colour(0xff866f8f));
+    g.drawEllipse(dial, 1.0f);
+    g.drawLine(dial.getCentreX(), dial.getY() + 5.0f, dial.getCentreX(), dial.getY() + 13.0f, 1.5f);
+    side.removeFromTop(16);
+    auto grille = side.removeFromTop(50).reduced(8, 2);
+    g.setColour(juce::Colour(0x88745d7e));
+    for (int y = grille.getY(); y < grille.getBottom(); y += 5)
+        g.drawHorizontalLine(y, static_cast<float>(grille.getX()), static_cast<float>(grille.getRight()));
+    g.setColour(PastelTheme::ink);
+    g.setFont(8.0f);
+    g.drawText("STEREO", side.removeFromBottom(20), juce::Justification::centred);
 }
 
 EQDisplay::EQDisplay(SpectralPhaserAudioProcessor& processor) : owner(processor)
@@ -251,7 +346,7 @@ juce::Point<float> EQDisplay::handlePosition(int band) const
 
 void EQDisplay::paint(juce::Graphics& g)
 {
-    drawPanel(g, getLocalBounds().toFloat());
+    drawEQPanel(g, getLocalBounds().toFloat());
     g.setColour(PastelTheme::screenText);
     g.setFont(12.0f);
     g.drawText("BASE EQ  /  DRAG BANDS  /  0-24 dB", 20, 10, getWidth() - 40, 20, juce::Justification::centredLeft);
@@ -421,7 +516,7 @@ juce::Point<float> ParametricEQDisplay::handlePosition(int band) const
 
 void ParametricEQDisplay::paint(juce::Graphics& g)
 {
-    drawPanel(g, getLocalBounds().toFloat());
+    drawEQPanel(g, getLocalBounds().toFloat());
     const bool enabled = owner.parameters.getRawParameterValue(SpectralPhaserParameters::eqEnabled)->load() >= 0.5f;
     g.setColour(PastelTheme::screenText);
     g.setFont(12.0f);

@@ -927,6 +927,15 @@ bool interfaceTests()
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
         passed &= check(processor.spectrumEnabled.load(), "editor enables output analysis");
+        juce::Image tooltipImage(juce::Image::ARGB, 250, 60, true);
+        juce::Graphics tooltipGraphics(tooltipImage);
+        editor->getLookAndFeel().drawTooltip(tooltipGraphics, "Drag a band to adjust the EQ", 250, 60);
+        const auto tooltipBackground = tooltipImage.getPixelAt(20, 10);
+        const auto tooltipText = editor->getLookAndFeel().findColour(juce::TooltipWindow::textColourId);
+        passed &= check(tooltipBackground.getPerceivedBrightness() > 0.8f
+                        && tooltipBackground.getRed() > tooltipBackground.getGreen()
+                        && tooltipBackground.getPerceivedBrightness() - tooltipText.getPerceivedBrightness() > 0.5f,
+                        "tooltips use a light pastel background and legible text");
         LevelMeters* meters = nullptr;
         for (auto* child : editor->getChildren())
             if (auto* component = dynamic_cast<LevelMeters*>(child)) meters = component;
@@ -1053,6 +1062,11 @@ bool interfaceTests()
         passed &= check(processor.parameters.getRawParameterValue("eqEnabled")->load() > 0.5f,
                         "EQ toggle changes the host parameter");
         const auto before = spectrogram->createComponentSnapshot(spectrogram->getLocalBounds());
+        auto silentBrightness = 0.0f;
+        for (int y = 55; y < before.getHeight() - 55; ++y)
+            for (int x = 40; x < before.getWidth() - 115; ++x)
+                silentBrightness = std::max(silentBrightness, before.getPixelAt(x, y).getBrightness());
+        passed &= check(silentBrightness < 0.35f, "silent spectrogram has no false bright signal");
         for (int block = 0; block < 8; ++block)
         {
             for (int i = 0; i < audio.getNumSamples(); ++i)
@@ -1080,7 +1094,7 @@ bool interfaceTests()
                     }
         }
         passed &= check(changedPixels > 50, "stereo output produces a live spectrogram");
-        passed &= check(brightestSignal > 0.55f, "moderate output produces a bright spectrogram trace");
+        passed &= check(brightestSignal > 0.75f, "moderate output produces a bright spectrogram trace");
         rateSlider->setValue(2.0, juce::sendNotificationSync);
         passed &= check(std::abs(processor.parameters.getRawParameterValue("rate")->load() - 2.0f) < 1.0e-5f,
                         "main control updates automation parameter");
